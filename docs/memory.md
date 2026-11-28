@@ -126,7 +126,25 @@
   - [x] All 23 unit and integration tests passing across monorepo.
   - [x] Working: Yes.
 
+### Knowledge Graph Analysis & Human Tasks Specification
+- **Task**: Run `graphify` extraction and analysis across codebase and documentation (`docs/`), map core abstractions ("god nodes"), export interactive visual knowledge graph (`graphify-out/graph.html` and `graph.json`), create comprehensive manual execution manual (`docs/humantasks.md`), specify minimal budget hardware prototype BOM, and outline roadmap improvements.
+- **Why**: Bridges the gap between automated software modules and real-world physical assembly, clearly defining what steps must be performed manually (wiring, flashing, API credentialing, sensor preheating, validation tests) while minimizing student hardware acquisition costs.
+- **What was done**:
+  - Built persistent knowledge graph via `graphify` with 255 nodes, 464 edges, and 17 clustered communities (`graph.html`, `graph.json`, `GRAPH_REPORT.md`).
+  - Identified core system God Nodes: `VisionFireClassifier`, `WeatherRiskService`, `MultiModalFusionEngine`, `SensorFireClassifier`.
+  - Authored `docs/humantasks.md` with:
+    1. Step-by-step account & API key setup (OpenWeatherMap, Google Earth Engine, Hugging Face cache).
+    2. Detailed hardware wiring pinout tables for ESP32 Dev Module and ESP32-CAM.
+    3. Flashing instructions via Arduino IDE / PlatformIO and FTDI / ESP32-CAM-MB base shield.
+    4. Minimal hardware prototype Bill of Materials (totaling ~$18-$20 / PKR 5,500-6,500, replacing expensive Raspberry Pi with existing PC/laptop for initial bench prototype).
+    5. Audit of remaining tasks (Phases 8-10) and technical recommendations (INT8 ONNX model quantization, time-of-day dynamic reweighting, Telegram push alerts, WebSockets).
+- **Status / Verification**:
+  - [x] Knowledge graph exported to `graphify-out/graph.html` and `graph.json`.
+  - [x] `docs/humantasks.md` created with complete details.
+  - [x] Working: Yes.
+
 ---
+
 
 
 
