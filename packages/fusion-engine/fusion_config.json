@@ -1,0 +1,37 @@
+{
+  "version": "2.0.0",
+  "base_weights": {
+    "sensor": 0.40,
+    "vision": 0.30,
+    "weather": 0.20,
+    "deforestation": 0.10
+  },
+  "adaptive_modes": {
+    "night_mode": {
+      "enabled": true,
+      "start_hour": 18,
+      "end_hour": 6,
+      "weights": {
+        "sensor": 0.60,
+        "vision": 0.10,
+        "weather": 0.20,
+        "deforestation": 0.10
+      }
+    },
+    "heavy_rain_mode": {
+      "enabled": true,
+      "rain_threshold_mm": 2.0,
+      "vision_smoke_suppression_factor": 0.50
+    }
+  },
+  "thresholds": {
+    "safe": 0.30,
+    "warning": 0.60,
+    "high_risk": 0.80
+  },
+  "overrides": {
+    "flame_sensor_override": true,
+    "optical_flame_confidence_threshold": 0.90,
+    "sensor_vision_concordance_threshold": 0.95
+  }
+}

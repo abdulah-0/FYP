@@ -1,0 +1,11 @@
+{
+  "best_accuracy": 1.0,
+  "optimal_weights": {
+    "sensor": 0.4,
+    "vision": 0.267,
+    "weather": 0.133,
+    "deforestation": 0.2
+  },
+  "total_combinations_evaluated": 240,
+  "validation_scenarios_count": 14
+}

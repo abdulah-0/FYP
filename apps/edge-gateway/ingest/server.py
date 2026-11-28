@@ -1,6 +1,8 @@
 """
-Edge Gateway Telemetry Ingest & Management Service.
-FastAPI service running on Raspberry Pi receiving real-time sensor streams and camera frames.
+Edge Gateway Telemetry Ingestion & Real-Time Analytics Server.
+Receives HTTP POST requests from ESP32 Sensor Nodes and ESP32-CAM nodes,
+calculates rate-of-change deltas, runs ML classification, coordinates multi-modal fusion,
+manages SQLite database persistence, and broadcasts live streaming telemetry via WebSockets.
 """
 
 import io
@@ -11,14 +13,14 @@ import sys
 import time
 from collections import deque
 from pathlib import Path
-from typing import Any, Deque, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
-from fastapi import BackgroundTasks, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile, BackgroundTasks, WebSocket, WebSocketDisconnect, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from PIL import Image
+from fastapi.staticfiles import StaticFiles
 
-# Ensure packages and gateway modules are in sys.path
+# Setup paths to import packages
 root_dir = Path(__file__).resolve().parents[3]
 ml_pkg_path = str(root_dir / "packages" / "ml-classifier")
 cv_pkg_path = str(root_dir / "packages" / "cv-inference")
@@ -26,8 +28,10 @@ gateway_inference_path = str(Path(__file__).resolve().parents[1] / "inference")
 gateway_fusion_path = str(Path(__file__).resolve().parents[1] / "fusion")
 fusion_pkg_path = str(root_dir / "packages" / "fusion-engine")
 deforest_pkg_path = str(root_dir / "packages" / "deforestation")
+db_pkg_path = str(Path(__file__).resolve().parents[1] / "database")
+alerts_pkg_path = str(Path(__file__).resolve().parents[1] / "alerts")
 
-for p in [ml_pkg_path, cv_pkg_path, gateway_inference_path, gateway_fusion_path, fusion_pkg_path, deforest_pkg_path]:
+for p in [ml_pkg_path, cv_pkg_path, gateway_inference_path, gateway_fusion_path, fusion_pkg_path, deforest_pkg_path, db_pkg_path, alerts_pkg_path]:
     if p not in sys.path:
         sys.path.insert(0, p)
 
@@ -35,19 +39,22 @@ from models import IngestCameraResponse, IngestSensorResponse, SensorTelemetryPa
 from predict import SensorFireClassifier
 from vision_service import GatewayVisionService
 from fusion_manager import get_gateway_fusion_manager
+from db import get_db
+from notifier import get_alert_dispatcher
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 )
-logger = logging.getLogger("edge_gateway.ingest")
+logger = logging.getLogger("edge_gateway.server")
 
 app = FastAPI(
-    title="Forest Fire Guardian - Edge Gateway",
-    description="Raspberry Pi Edge Telemetry Ingestion & Real-time AI Inference Service",
-    version="1.0.0"
+    title="Forest Fire Guardian - Edge Gateway Ingest API",
+    description="Edge gateway ingestion service for ESP32 and ESP32-CAM nodes with multi-modal fusion, SQLite persistence, and WebSockets.",
+    version="2.0.0"
 )
 
+# Enable CORS for external dashboards
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -56,73 +63,149 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# In-Memory Telemetry State
-MAX_HISTORY_LEN = 200
-node_previous_readings: Dict[str, Dict[str, Any]] = {}
-telemetry_history: Deque[Dict[str, Any]] = deque(maxlen=MAX_HISTORY_LEN)
+# In-memory sliding buffer for telemetry
+MAX_HISTORY_LEN = 100
+telemetry_history: deque = deque(maxlen=MAX_HISTORY_LEN)
+
+# Cached latest readings
 latest_sensor_telemetry: Optional[Dict[str, Any]] = None
 latest_vision_telemetry: Optional[Dict[str, Any]] = None
 
-# Storage paths
-LOGS_DIR = root_dir / "data" / "raw"
-LOGS_DIR.mkdir(parents=True, exist_ok=True)
-SENSOR_LOG_FILE = LOGS_DIR / "sensor_telemetry.jsonl"
-LATEST_FRAME_PATH = Path(__file__).parent / "latest_frame.jpg"
+# Node-specific state tracking for deltas
+node_previous_readings: Dict[str, Dict[str, Any]] = {}
 
-# Lazy-loaded Model Services
-sensor_classifier: Optional[SensorFireClassifier] = None
-gateway_vision_service: Optional[GatewayVisionService] = None
+# Singletons
+_sensor_classifier: Optional[SensorFireClassifier] = None
+_vision_service: Optional[GatewayVisionService] = None
+
+# Active WebSocket connections
+active_websockets: List[WebSocket] = []
 
 
 def get_sensor_classifier() -> SensorFireClassifier:
-    global sensor_classifier
-    if sensor_classifier is None:
-        model_dir = str(root_dir / "packages" / "ml-classifier" / "model")
-        sensor_classifier = SensorFireClassifier(model_dir=model_dir)
-    return sensor_classifier
+    global _sensor_classifier
+    if _sensor_classifier is None:
+        _sensor_classifier = SensorFireClassifier()
+    return _sensor_classifier
 
 
 def get_vision_service() -> GatewayVisionService:
-    global gateway_vision_service
-    if gateway_vision_service is None:
-        gateway_vision_service = GatewayVisionService(min_inference_interval_sec=1.0)
-    return gateway_vision_service
+    global _vision_service
+    if _vision_service is None:
+        _vision_service = GatewayVisionService(min_inference_interval_sec=5.0)
+    return _vision_service
 
 
-def append_sensor_log(data: Dict[str, Any]):
-    """Appends reading to local jsonl file for auditing and retraining."""
+async def broadcast_ws_telemetry(data: Dict[str, Any]):
+    """Broadcasts live telemetry payload to all connected WebSockets."""
+    if not active_websockets:
+        return
+    disconnected = []
+    for ws in list(active_websockets):
+        try:
+            await ws.send_json(data)
+        except Exception:
+            disconnected.append(ws)
+    for dead_ws in disconnected:
+        if dead_ws in active_websockets:
+            active_websockets.remove(dead_ws)
+
+
+def schedule_ws_broadcast(background_tasks: BackgroundTasks, data: Dict[str, Any]):
+    """Safely queues WebSocket broadcast only if clients are connected."""
+    if not active_websockets:
+        return
+    import asyncio
     try:
-        with open(SENSOR_LOG_FILE, "a", encoding="utf-8") as f:
-            f.write(json.dumps(data) + "\n")
-    except Exception as err:
-        logger.error(f"Failed to log sensor data to disk: {err}")
+        asyncio.create_task(broadcast_ws_telemetry(data))
+    except Exception:
+        pass
 
 
-@app.get("/health")
+RAW_DATA_DIR = root_dir / "data" / "raw"
+RAW_DATA_DIR.mkdir(parents=True, exist_ok=True)
+TELEMETRY_LOG_FILE = RAW_DATA_DIR / "sensor_telemetry.jsonl"
+FRAME_STORE_DIR = RAW_DATA_DIR / "camera_frames"
+FRAME_STORE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def append_sensor_log(record: Dict[str, Any]):
+    """Appends sensor record to flat jsonl and logs to SQLite database."""
+    try:
+        with open(TELEMETRY_LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record) + "\n")
+    except Exception as e:
+        logger.error(f"Failed to append sensor telemetry log: {e}")
+
+    try:
+        db = get_db()
+        db.log_telemetry(
+            node_id=record.get("node_id", "UNKNOWN"),
+            timestamp=record.get("timestamp", time.time()),
+            latitude=record.get("latitude", 33.7431),
+            longitude=record.get("longitude", 73.0232),
+            telemetry=record.get("telemetry", {}),
+            power=record.get("power", {})
+        )
+    except Exception as e:
+        logger.error(f"Failed to log telemetry into SQLite DB: {e}")
+
+
 @app.get("/api/v1/health")
 def health_check():
-    """Returns gateway service status and uptime."""
     return {
         "status": "healthy",
         "service": "Forest Fire Guardian Edge Gateway",
+        "version": "2.0.0",
         "uptime_sec": round(time.time() - SERVER_START_TIME, 1),
-        "history_count": len(telemetry_history),
-        "active_nodes": list(node_previous_readings.keys())
+        "history_buffer_len": len(telemetry_history),
+        "active_nodes": list(node_previous_readings.keys()),
+        "active_ws_clients": len(active_websockets)
     }
+
+
+@app.websocket("/ws/telemetry")
+async def websocket_telemetry_endpoint(websocket: WebSocket):
+    """
+    WebSocket endpoint providing real-time streaming telemetry push directly to clients.
+    """
+    await websocket.accept()
+    active_websockets.append(websocket)
+    try:
+        # Send current state snapshot immediately on connection
+        snapshot = {
+            "type": "SNAPSHOT",
+            "sensor": latest_sensor_telemetry,
+            "vision": latest_vision_telemetry,
+            "fusion": get_live_fusion_score()
+        }
+        await websocket.send_json(snapshot)
+
+        while True:
+            # Keep socket open and receive any ping/commands from client
+            msg = await websocket.receive_text()
+            if msg == "ping":
+                await websocket.send_text("pong")
+    except WebSocketDisconnect:
+        if websocket in active_websockets:
+            active_websockets.remove(websocket)
+    except Exception as e:
+        logger.warning(f"WebSocket client error: {e}")
+        if websocket in active_websockets:
+            active_websockets.remove(websocket)
 
 
 @app.post("/api/v1/telemetry/sensor", response_model=IngestSensorResponse)
 async def ingest_sensor_telemetry(payload: SensorTelemetryPayload, background_tasks: BackgroundTasks):
     """
     Ingests JSON sensor telemetry from ESP32 node, computes temporal deltas,
-    and runs ML fire classifier inference.
+    runs ML fire classifier inference, and broadcasts to WebSockets.
     """
     global latest_sensor_telemetry
     node_id = payload.node_id
     t = payload.telemetry
     p = payload.power
 
-    # Compute rate-of-change deltas against previous reading from same node
     delta_temp = 0.0
     delta_rh = 0.0
     if node_id in node_previous_readings:
@@ -136,7 +219,6 @@ async def ingest_sensor_telemetry(payload: SensorTelemetryPayload, background_ta
         "timestamp": time.time()
     }
 
-    # Run ML classifier
     classifier = get_sensor_classifier()
     prediction = classifier.predict_reading(
         temperature=t.temperature_c,
@@ -147,7 +229,6 @@ async def ingest_sensor_telemetry(payload: SensorTelemetryPayload, background_ta
         delta_rh=delta_rh
     )
 
-    # Force Fire Detected tier if physical optical flame sensor is active
     if t.flame_detected:
         prediction["tier_id"] = 3
         prediction["tier_label"] = "Fire Detected"
@@ -170,6 +251,14 @@ async def ingest_sensor_telemetry(payload: SensorTelemetryPayload, background_ta
     telemetry_history.append(record)
     background_tasks.add_task(append_sensor_log, record)
 
+    # Compute fusion update and broadcast via WebSocket
+    fusion_score = get_live_fusion_score()
+    schedule_ws_broadcast(background_tasks, {
+        "type": "SENSOR_UPDATE",
+        "record": record,
+        "fusion": fusion_score
+    })
+
     return IngestSensorResponse(
         node_id=node_id,
         seq=payload.seq,
@@ -178,96 +267,107 @@ async def ingest_sensor_telemetry(payload: SensorTelemetryPayload, background_ta
         predicted_tier_label=prediction["tier_label"],
         probabilities=prediction["probabilities"],
         delta_temp=delta_temp,
-        delta_rh=delta_rh
+        delta_rh=delta_rh,
+        processed_timestamp=time.time()
     )
 
 
-@app.post("/api/v1/telemetry/camera/frame", response_model=IngestCameraResponse)
+@app.post("/api/v1/telemetry/camera/frame")
 async def ingest_camera_frame(
     request: Request,
-    file: Optional[UploadFile] = File(None),
-    x_node_id: Optional[str] = Header(None),
-    x_frame_index: Optional[int] = Header(None)
+    background_tasks: BackgroundTasks,
+    x_node_id: Optional[str] = Header(None, alias="X-Node-ID"),
+    x_frame_index: Optional[str] = Header(None, alias="X-Frame-Index")
 ):
     """
-    Ingests JPEG camera frames from ESP32-CAM (as binary stream or multipart upload)
-    and executes real-time vision inference.
+    Ingests camera frame from ESP32-CAM node, supporting both raw binary JPEG stream
+    (with X-Node-ID headers) and multipart form-data uploads. Runs vision inference,
+    stores frame, and broadcasts live updates.
     """
     global latest_vision_telemetry
-    node_id = x_node_id or "ESP32_CAM_DEFAULT"
-    frame_index = x_frame_index
+    content_type = request.headers.get("content-type", "")
 
-    # Read binary content
-    if file:
-        frame_bytes = await file.read()
+    node_id = x_node_id or "ESP32_CAM_01"
+    contents = b""
+
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        uploaded_file = form.get("frame")
+        if uploaded_file and hasattr(uploaded_file, "read"):
+            contents = await uploaded_file.read()
+        node_id = form.get("node_id", node_id)
     else:
-        frame_bytes = await request.body()
+        contents = await request.body()
 
-    if not frame_bytes:
-        raise HTTPException(status_code=400, detail="Empty frame payload received")
+    if not contents:
+        raise HTTPException(status_code=400, detail="Empty image frame received.")
 
-    # Save latest frame to disk
-    try:
-        with open(LATEST_FRAME_PATH, "wb") as f:
-            f.write(frame_bytes)
-    except Exception as err:
-        logger.warning(f"Could not save latest frame to disk: {err}")
+    frame_path = FRAME_STORE_DIR / f"{node_id}_latest.jpg"
+    with open(frame_path, "wb") as f:
+        f.write(contents)
+
+    local_latest_jpg = Path(__file__).resolve().parent / "latest_frame.jpg"
+    with open(local_latest_jpg, "wb") as f:
+        f.write(contents)
 
     vision_service = get_vision_service()
-    inf_res = vision_service.process_frame(frame_bytes)
+    classification = vision_service.process_frame(contents)
 
     record = {
         "timestamp": time.time(),
         "node_id": node_id,
-        "frame_index": frame_index,
-        "bytes_received": len(frame_bytes),
-        "vision_score": inf_res.get("vision_score", 0.0),
-        "predicted_label": inf_res.get("predicted_label", "Unknown"),
-        "confidence": inf_res.get("confidence", 0.0),
-        "probabilities": inf_res.get("probabilities", {}),
-        "latency_ms": inf_res.get("latency_ms", 0.0),
-        "is_cached": inf_res.get("is_cached", False)
+        "frame_index": x_frame_index,
+        "predicted_label": classification["predicted_label"],
+        "confidence": classification["confidence"],
+        "probabilities": classification["probabilities"],
+        "vision_score": classification["vision_score"],
+        "latency_ms": classification["latency_ms"],
+        "frame_size_bytes": len(contents),
+        "is_cached": classification.get("is_cached", False)
     }
 
     latest_vision_telemetry = record
 
-    return IngestCameraResponse(
-        node_id=node_id,
-        frame_index=frame_index,
-        bytes_received=len(frame_bytes),
-        vision_score=record["vision_score"],
-        predicted_label=record["predicted_label"],
-        confidence=record["confidence"],
-        probabilities=record["probabilities"],
-        latency_ms=record["latency_ms"]
-    )
+    fusion_score = get_live_fusion_score()
+    schedule_ws_broadcast(background_tasks, {
+        "type": "VISION_UPDATE",
+        "vision": record,
+        "fusion": fusion_score
+    })
+
+    return {
+        "status": "success",
+        "node_id": node_id,
+        "predicted_label": classification["predicted_label"],
+        "confidence": classification["confidence"],
+        "probabilities": classification["probabilities"],
+        "vision_score": classification["vision_score"],
+        "latency_ms": classification["latency_ms"],
+        "processed_timestamp": time.time(),
+        "frame_saved": True
+    }
 
 
 @app.get("/api/v1/telemetry/camera/latest_image")
 def get_latest_camera_image():
-    """Returns the latest captured JPEG image file."""
-    if not LATEST_FRAME_PATH.exists():
-        raise HTTPException(status_code=404, detail="No frame has been captured yet")
-    return FileResponse(LATEST_FRAME_PATH, media_type="image/jpeg")
+    """Returns the latest captured JPEG frame."""
+    latest_img = Path(__file__).resolve().parent / "latest_frame.jpg"
+    if latest_img.exists():
+        return FileResponse(str(latest_img), media_type="image/jpeg")
+    return JSONResponse(status_code=404, content={"message": "No camera frames received yet."})
 
 
 @app.get("/api/v1/telemetry/latest")
 def get_latest_telemetry():
-    """
-    Returns consolidated live state (latest sensor readings, latest camera inference,
-    and gateway status) for the web dashboard.
-    """
     return {
-        "timestamp": time.time(),
         "sensor": latest_sensor_telemetry,
         "vision": latest_vision_telemetry,
-        "history_count": len(telemetry_history)
+        "timestamp": time.time()
     }
 
 
 @app.get("/api/v1/telemetry/history")
 def get_telemetry_history(limit: int = 50):
-    """Returns the last N historical sensor telemetry records for dashboard charts."""
     limit = min(max(1, limit), MAX_HISTORY_LEN)
     history_list = list(telemetry_history)
     return {
@@ -277,12 +377,38 @@ def get_telemetry_history(limit: int = 50):
     }
 
 
+@app.get("/api/v1/telemetry/db-history")
+def get_database_telemetry_history(
+    limit: int = 50,
+    start_time: Optional[float] = None,
+    end_time: Optional[float] = None
+):
+    """Queries indexed SQLite database for historical telemetry snapshots."""
+    db = get_db()
+    records = db.query_history(limit=limit, start_time=start_time, end_time=end_time)
+    return {
+        "count": len(records),
+        "limit": limit,
+        "records": records
+    }
+
+
+@app.get("/api/v1/alerts/history")
+def get_recent_alerts(limit: int = 20):
+    """Returns recent emergency alerts from SQLite database."""
+    db = get_db()
+    alerts = db.query_recent_alerts(limit=limit)
+    return {
+        "total": len(alerts),
+        "alerts": alerts
+    }
+
+
 @app.get("/api/v1/fusion/score")
 def get_live_fusion_score():
     """
-    Computes and returns real-time multi-modal fire risk score
-    combining latest IoT sensor telemetry, camera vision inference,
-    ambient weather, and satellite deforestation layer.
+    Computes real-time multi-modal fire risk score combining IoT telemetry,
+    camera vision inference, ambient weather, and satellite deforestation layer.
     """
     manager = get_gateway_fusion_manager()
 
@@ -316,15 +442,13 @@ def get_live_fusion_score():
     return assessment
 
 
-from fastapi.staticfiles import StaticFiles
-
 dashboard_dir = root_dir / "apps" / "dashboard"
 if dashboard_dir.exists():
     app.mount("/dashboard", StaticFiles(directory=str(dashboard_dir), html=True), name="dashboard")
 
+
 @app.get("/")
 def root_redirect():
-    """Redirects root path to dashboard."""
     index_file = dashboard_dir / "index.html"
     if index_file.exists():
         return FileResponse(str(index_file))

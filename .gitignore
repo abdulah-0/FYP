@@ -62,6 +62,9 @@ data/processed/*
 
 # Logs & Temporary Files
 *.log
+*.db
+*.sqlite3
+data/*.db
 .DS_Store
 Thumbs.db
 *.bak

@@ -1,18 +1,26 @@
-// Forest Fire Guardian - Edge Dashboard Application Logic
+// Forest Fire Guardian - Edge Dashboard Application Logic (Phase 9 & 10)
 
 let telemetryChart = null;
+let gisMap = null;
+let nodeMarker = null;
+let dangerPerimeter = null;
+let ndviLayerGroup = null;
+let webSocket = null;
+let pollingTimer = null;
+
 const POLLING_INTERVAL_MS = 2000;
 let apiBaseUrl = localStorage.getItem("fg_gateway_url") || "";
 
 // Initialize Dashboard
 document.addEventListener("DOMContentLoaded", () => {
   initChart();
+  initGISMap();
   setupSettingsModal();
-  fetchDashboardData();
-  setInterval(fetchDashboardData, POLLING_INTERVAL_MS);
+  initWebSocketOrPolling();
 
   document.getElementById("btn-refresh").addEventListener("click", () => {
     fetchDashboardData(true);
+    fetchAlertIncidents();
   });
 });
 
@@ -39,7 +47,7 @@ function setupSettingsModal() {
     apiBaseUrl = val;
     localStorage.setItem("fg_gateway_url", apiBaseUrl);
     modal.classList.add("hidden");
-    fetchDashboardData(true);
+    initWebSocketOrPolling();
   });
 
   btnReset.addEventListener("click", () => {
@@ -47,7 +55,7 @@ function setupSettingsModal() {
     localStorage.removeItem("fg_gateway_url");
     inputUrl.value = "";
     modal.classList.add("hidden");
-    fetchDashboardData(true);
+    initWebSocketOrPolling();
   });
 }
 
@@ -55,7 +63,102 @@ function getApiUrl(path) {
   return `${apiBaseUrl}${path}`;
 }
 
-// Initialize Chart.js Real-time Telemetry Graph
+// 1. Initialize Interactive Leaflet GIS Map (Margalla Hills)
+function initGISMap() {
+  const defaultLat = 33.7431;
+  const defaultLon = 73.0232;
+
+  gisMap = L.map("gis-map", {
+    zoomControl: true,
+    attributionControl: false
+  }).setView([defaultLat, defaultLon], 13);
+
+  // CartoDB Dark Matter / OSM Tile Layer
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 18,
+    minZoom: 11
+  }).addTo(gisMap);
+
+  // Layer group for Sentinel-2 NDVI grid cells
+  ndviLayerGroup = L.layerGroup().addTo(gisMap);
+  renderNDVIGridMock(defaultLat, defaultLon);
+
+  // IoT Sensor Node Station Marker
+  const stationIcon = L.divIcon({
+    className: "custom-pin",
+    html: `<div class="w-5 h-5 rounded-full bg-emerald-500 border-2 border-white shadow-lg flex items-center justify-center text-[10px] animate-pulse">📡</div>`,
+    iconSize: [20, 20],
+    iconAnchor: [10, 10]
+  });
+
+  nodeMarker = L.marker([defaultLat, defaultLon], { icon: stationIcon }).addTo(gisMap);
+  nodeMarker.bindPopup(`<b>Station Node ESP32_01</b><br>Margalla Ridge Surveillance<br>Status: Operational`).openPopup();
+
+  // Dynamic Fire Threat Perimeter Circle
+  dangerPerimeter = L.circle([defaultLat, defaultLon], {
+    color: "#10b981",
+    fillColor: "#10b981",
+    fillOpacity: 0.15,
+    radius: 300
+  }).addTo(gisMap);
+}
+
+// Visualizes sample Sentinel-2 NDVI spatial grid around Margalla Hills
+function renderNDVIGridMock(centerLat, centerLon) {
+  if (!ndviLayerGroup) return;
+  ndviLayerGroup.clearLayers();
+
+  const gridOffsets = [
+    { dLat: 0.005, dLon: 0.005, ndvi: 0.52, label: "Dense Pine Canopy" },
+    { dLat: 0.005, dLon: -0.005, ndvi: 0.44, label: "Healthy Forest" },
+    { dLat: -0.005, dLon: 0.005, ndvi: 0.28, label: "Dry Understory Scrub" },
+    { dLat: -0.005, dLon: -0.005, ndvi: 0.18, label: "Deforested Ridge / Fuel" }
+  ];
+
+  gridOffsets.forEach(g => {
+    const lat = centerLat + g.dLat;
+    const lon = centerLon + g.dLon;
+    const color = g.ndvi > 0.4 ? "#10b981" : g.ndvi > 0.25 ? "#f59e0b" : "#ef4444";
+
+    const square = L.rectangle([
+      [lat - 0.003, lon - 0.003],
+      [lat + 0.003, lon + 0.003]
+    ], {
+      color: color,
+      weight: 1,
+      fillColor: color,
+      fillOpacity: 0.25
+    });
+
+    square.bindPopup(`<b>Sentinel-2 Spatial Node</b><br>NDVI: ${g.ndvi.toFixed(3)}<br>Type: ${g.label}`);
+    ndviLayerGroup.addLayer(square);
+  });
+}
+
+// Update Map Position & Threat Radius
+function updateMapSurveillance(lat, lon, tierId) {
+  if (!gisMap || !nodeMarker || !dangerPerimeter) return;
+
+  nodeMarker.setLatLng([lat, lon]);
+  dangerPerimeter.setLatLng([lat, lon]);
+  document.getElementById("map-gps-coord").textContent = `${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E`;
+
+  if (tierId === 3) { // Fire Detected
+    dangerPerimeter.setStyle({ color: "#ef4444", fillColor: "#ef4444", fillOpacity: 0.4 });
+    dangerPerimeter.setRadius(700);
+  } else if (tierId === 2) { // High Risk
+    dangerPerimeter.setStyle({ color: "#f97316", fillColor: "#f97316", fillOpacity: 0.3 });
+    dangerPerimeter.setRadius(500);
+  } else if (tierId === 1) { // Warning
+    dangerPerimeter.setStyle({ color: "#eab308", fillColor: "#eab308", fillOpacity: 0.2 });
+    dangerPerimeter.setRadius(350);
+  } else { // Safe
+    dangerPerimeter.setStyle({ color: "#10b981", fillColor: "#10b981", fillOpacity: 0.15 });
+    dangerPerimeter.setRadius(250);
+  }
+}
+
+// 2. Initialize Real-Time Telemetry Graph (Chart.js)
 function initChart() {
   const ctx = document.getElementById("telemetryChart").getContext("2d");
   telemetryChart = new Chart(ctx, {
@@ -132,86 +235,82 @@ function initChart() {
   });
 }
 
-// Demo fallback data when gateway is offline or previewing on cloud without Raspberry Pi
-let demoHistory = [];
-function generateDemoData() {
-  const now = Date.now() / 1000;
-  if (demoHistory.length === 0) {
-    for (let i = 20; i >= 0; i--) {
-      demoHistory.push({
-        timestamp: now - (i * 5),
-        telemetry: {
-          temperature_c: 24.5 + Math.sin(i * 0.5) * 2,
-          humidity_percent: 58.0 + Math.cos(i * 0.5) * 4,
-          gas_ppm: 22.0 + Math.random() * 5,
-          smoke_ppm: 12.0,
-          flame_detected: false
-        }
-      });
-    }
+// 3. WebSocket Real-time Push with HTTP Polling Fallback
+function initWebSocketOrPolling() {
+  if (webSocket) {
+    webSocket.close();
+    webSocket = null;
+  }
+  if (pollingTimer) {
+    clearInterval(pollingTimer);
+    pollingTimer = null;
   }
 
-  return {
-    fusion: {
-      fusion: {
-        confidence_score: 0.142,
-        severity_tier: "Safe",
-        tier_badge: "🟢",
-        tier_id: 0,
-        critical_alert: false,
-        is_override: false,
-        sub_scores: {
-          sensor_score: 0.128,
-          vision_score: 0.050,
-          weather_score: 0.280,
-          deforestation_score: 0.250
-        }
-      },
-      weather: {
-        temperature_c: 32.0,
-        humidity_percent: 42.0,
-        wind_speed_kmh: 14.5,
-        rain_mm: 0.0,
-        condition: "Clear Sky / Light Breeze",
-        source: "OpenWeatherMap Live API"
-      },
-      deforestation: {
-        ndvi: 0.478,
-        vegetation_desc: "Dense Healthy Forest Canopy",
-        matched_lat: 33.74,
-        matched_lon: 73.02
+  const base = apiBaseUrl || window.location.origin;
+  const wsProto = base.startsWith("https") ? "wss:" : "ws:";
+  const host = base.replace(/^https?:\/\//, "");
+  const wsUrl = `${wsProto}//${host}/ws/telemetry`;
+
+  try {
+    webSocket = new WebSocket(wsUrl);
+
+    webSocket.onopen = () => {
+      setConnectionStatus(true, "Live (WebSocket Push)");
+      fetchAlertIncidents();
+    };
+
+    webSocket.onmessage = (event) => {
+      try {
+        const payload = JSON.parse(event.data);
+        handleIncomingWebSocketMessage(payload);
+      } catch (err) {
+        console.warn("WebSocket parse error:", err);
       }
-    },
-    latest: {
-      sensor: {
-        node_id: "ESP32_SENSOR_NODE_01",
-        latitude: 33.7431,
-        longitude: 73.0232,
-        telemetry: {
-          temperature_c: 25.4,
-          humidity_percent: 56.2,
-          gas_ppm: 24.8,
-          smoke_ppm: 14.1,
-          flame_detected: false
-        },
-        power: {
-          battery_voltage_v: 3.34,
-          battery_percent: 85,
-          solar_charging: true
-        }
-      },
-      vision: {
-        node_id: "ESP32_CAM_01",
-        predicted_label: "Normal",
-        confidence: 0.992,
-        latency_ms: 45.2
-      }
-    },
-    history: { records: demoHistory }
-  };
+    };
+
+    webSocket.onerror = () => {
+      startHttpPollingFallback();
+    };
+
+    webSocket.onclose = () => {
+      startHttpPollingFallback();
+    };
+  } catch (e) {
+    startHttpPollingFallback();
+  }
 }
 
-// Fetch all live gateway endpoints
+function startHttpPollingFallback() {
+  if (pollingTimer) return;
+  setConnectionStatus(false, "Polling (2s fallback)");
+  fetchDashboardData();
+  fetchAlertIncidents();
+  pollingTimer = setInterval(() => {
+    fetchDashboardData();
+    fetchAlertIncidents();
+  }, POLLING_INTERVAL_MS);
+}
+
+function handleIncomingWebSocketMessage(msg) {
+  if (msg.type === "SNAPSHOT") {
+    if (msg.fusion) updateFusionBanner(msg.fusion.fusion || msg.fusion);
+    if (msg.sensor) updateHardwareStatus(msg.sensor);
+    fetchDashboardData();
+  } else if (msg.type === "SENSOR_UPDATE") {
+    if (msg.fusion) updateFusionBanner(msg.fusion.fusion || msg.fusion);
+    if (msg.record) {
+      updateHardwareStatus(msg.record);
+      appendLiveChartPoint(msg.record);
+    }
+  } else if (msg.type === "VISION_UPDATE") {
+    if (msg.fusion) updateFusionBanner(msg.fusion.fusion || msg.fusion);
+    if (msg.vision) {
+      updateVisionPillar(msg.vision);
+    }
+  }
+}
+
+// 4. Fetch live gateway endpoints
 async function fetchDashboardData(manual = false) {
   try {
     const [resFusion, resLatest, resHistory] = await Promise.all([
@@ -225,12 +324,17 @@ async function fetchDashboardData(manual = false) {
       const latestData = await resLatest.json();
       const historyData = resHistory.ok ? await resHistory.json() : { records: [] };
 
-      updateFusionBanner(fusionData.fusion);
+      const f = fusionData.fusion || fusionData;
+      updateFusionBanner(f);
       updatePillars(fusionData, latestData);
       updateHardwareStatus(latestData.sensor);
       updateChart(historyData.records);
 
-      setConnectionStatus(true);
+      const lat = (latestData.sensor && latestData.sensor.latitude) || 33.7431;
+      const lon = (latestData.sensor && latestData.sensor.longitude) || 73.0232;
+      updateMapSurveillance(lat, lon, f.tier_id);
+
+      setConnectionStatus(true, webSocket && webSocket.readyState === WebSocket.OPEN ? "Live (WebSocket Push)" : "Live (Connected)");
     } else {
       useDemoFallback();
     }
@@ -239,13 +343,48 @@ async function fetchDashboardData(manual = false) {
   }
 }
 
-function useDemoFallback() {
-  const demo = generateDemoData();
-  updateFusionBanner(demo.fusion.fusion);
-  updatePillars(demo.fusion, demo.latest);
-  updateHardwareStatus(demo.latest.sensor);
-  updateChart(demo.history.records);
-  setConnectionStatus(false);
+// Fetch Incident Alerts from Gateway Database
+async function fetchAlertIncidents() {
+  try {
+    const res = await fetch(getApiUrl("/api/v1/alerts/history?limit=10"));
+    if (res.ok) {
+      const data = await res.json();
+      renderIncidentLogs(data.alerts || []);
+    }
+  } catch (e) {
+    // ignore in demo fallback
+  }
+}
+
+function renderIncidentLogs(alerts) {
+  const container = document.getElementById("incident-log-container");
+  const badge = document.getElementById("alert-count-badge");
+  badge.textContent = `${alerts.length} Recorded`;
+
+  if (alerts.length === 0) {
+    container.innerHTML = `<div class="text-center py-10 text-slate-500 font-mono">No critical alert incidents dispatched yet. System operational.</div>`;
+    return;
+  }
+
+  let html = "";
+  alerts.forEach(a => {
+    const timeStr = new Date(a.timestamp * 1000).toLocaleTimeString();
+    const isFire = a.severity_tier === "Fire Detected";
+    const bgClass = isFire ? "bg-red-950/40 border-red-800/60" : "bg-amber-950/40 border-amber-800/60";
+    const textClass = isFire ? "text-red-400" : "text-amber-400";
+
+    html += `
+      <div class="p-2.5 rounded-lg border ${bgClass} space-y-1">
+        <div class="flex items-center justify-between font-mono">
+          <span class="font-bold ${textClass}">${a.severity_tier} (${(a.confidence_score * 100).toFixed(1)}%)</span>
+          <span class="text-slate-400 text-[10px]">${timeStr}</span>
+        </div>
+        <div class="text-[11px] text-slate-300 font-mono truncate">${a.message.split("\n")[0]}</div>
+        <div class="text-[10px] text-slate-500 font-mono">Channel: ${a.channel || "System Dispatcher"}</div>
+      </div>
+    `;
+  });
+  container.innerHTML = html;
 }
 
 // Update Master Fusion Banner
@@ -257,6 +396,7 @@ function updateFusionBanner(fusion) {
   const confScore = document.getElementById("confidence-score");
   const confBar = document.getElementById("confidence-bar");
   const overrideBadge = document.getElementById("badge-override");
+  const modeBadge = document.getElementById("badge-mode");
 
   const scorePct = (fusion.confidence_score * 100).toFixed(1);
   confScore.textContent = `${scorePct}%`;
@@ -265,31 +405,41 @@ function updateFusionBanner(fusion) {
   badge.textContent = fusion.tier_badge;
   label.textContent = fusion.severity_tier;
 
+  if (fusion.mode) {
+    modeBadge.textContent = fusion.mode;
+  }
+
+  if (fusion.weights) {
+    document.getElementById("weight-sensor-badge").textContent = `${Math.round(fusion.weights.sensor * 100)}% Weight`;
+    document.getElementById("weight-vision-badge").textContent = `${Math.round(fusion.weights.vision * 100)}% Weight`;
+    document.getElementById("weight-weather-badge").textContent = `${Math.round(fusion.weights.weather * 100)}% Weight`;
+    document.getElementById("weight-deforest-badge").textContent = `${Math.round(fusion.weights.deforestation * 100)}% Weight`;
+  }
+
   if (fusion.is_override) {
     overrideBadge.classList.remove("hidden");
   } else {
     overrideBadge.classList.add("hidden");
   }
 
-  // Reset classes
   banner.className = "glass-card p-6 rounded-2xl border transition-all duration-500";
 
-  if (fusion.tier_id === 3) { // Fire Detected
+  if (fusion.tier_id === 3) {
     banner.classList.add("fire-alert-pulse");
     desc.textContent = "CRITICAL ALERT: Active flame / critical combustion gas signature confirmed. Emergency protocols active.";
     confScore.className = "text-3xl font-bold font-mono text-red-400";
     confBar.className = "bg-red-500 h-2 rounded-full transition-all duration-500";
-  } else if (fusion.tier_id === 2) { // High Risk
+  } else if (fusion.tier_id === 2) {
     banner.classList.add("warning-pulse");
     desc.textContent = "HIGH WILDFIRE THREAT: Thermal, gas, or dried vegetation indices suggest imminent fire risk.";
     confScore.className = "text-3xl font-bold font-mono text-amber-400";
     confBar.className = "bg-amber-500 h-2 rounded-full transition-all duration-500";
-  } else if (fusion.tier_id === 1) { // Warning
+  } else if (fusion.tier_id === 1) {
     banner.classList.add("border-amber-500/40", "bg-gradient-to-r", "from-amber-950/20", "to-slate-900/60");
     desc.textContent = "ELEVATED CONDITIONS: Low humidity or high ambient temperatures detected.";
     confScore.className = "text-3xl font-bold font-mono text-amber-300";
     confBar.className = "bg-amber-400 h-2 rounded-full transition-all duration-500";
-  } else { // Safe
+  } else {
     banner.classList.add("border-emerald-500/30", "bg-gradient-to-r", "from-emerald-950/40", "via-slate-900/60", "to-slate-900/40");
     desc.textContent = "Normal environmental parameters across IoT ground sensors, optical vision classifier, atmospheric conditions, and satellite vegetation index.";
     confScore.className = "text-3xl font-bold font-mono text-emerald-400";
@@ -299,11 +449,13 @@ function updateFusionBanner(fusion) {
 
 // Update 4 Modality Pillars
 function updatePillars(fusionData, latestData) {
-  const sub = fusionData.fusion.sub_scores;
+  const f = fusionData.fusion || fusionData;
+  const sub = f.sub_scores || {};
 
-  // 1. Sensor Pillar
-  document.getElementById("score-sensor").textContent = sub.sensor_score.toFixed(3);
-  document.getElementById("bar-sensor").style.width = `${(sub.sensor_score * 100).toFixed(1)}%`;
+  if (sub.sensor_score !== undefined) {
+    document.getElementById("score-sensor").textContent = sub.sensor_score.toFixed(3);
+    document.getElementById("bar-sensor").style.width = `${(sub.sensor_score * 100).toFixed(1)}%`;
+  }
 
   if (latestData.sensor && latestData.sensor.telemetry) {
     const tel = latestData.sensor.telemetry;
@@ -321,35 +473,18 @@ function updatePillars(fusionData, latestData) {
     }
   }
 
-  // 2. Vision Pillar
-  document.getElementById("score-vision").textContent = sub.vision_score.toFixed(3);
-  document.getElementById("bar-vision").style.width = `${(sub.vision_score * 100).toFixed(1)}%`;
-
+  if (sub.vision_score !== undefined) {
+    document.getElementById("score-vision").textContent = sub.vision_score.toFixed(3);
+    document.getElementById("bar-vision").style.width = `${(sub.vision_score * 100).toFixed(1)}%`;
+  }
   if (latestData.vision) {
-    const vis = latestData.vision;
-    const visClassEl = document.getElementById("val-vis-class");
-    visClassEl.textContent = vis.predicted_label;
-    if (vis.predicted_label === "Fire") {
-      visClassEl.className = "font-mono text-red-400 font-bold";
-    } else if (vis.predicted_label === "Smoke") {
-      visClassEl.className = "font-mono text-amber-400 font-semibold";
-    } else {
-      visClassEl.className = "font-mono text-emerald-400 font-semibold";
-    }
-
-    document.getElementById("val-vis-conf").textContent = `${(vis.confidence * 100).toFixed(1)}%`;
-    document.getElementById("val-vis-lat").textContent = `${vis.latency_ms} ms`;
-    document.getElementById("cam-node-id").textContent = vis.node_id || "ESP32_CAM_01";
+    updateVisionPillar(latestData.vision);
   }
 
-  // Refresh image timestamp
-  const imgEl = document.getElementById("camera-frame");
-  imgEl.src = `${getApiUrl("/api/v1/telemetry/camera/latest_image")}?t=${new Date().getTime()}`;
-  document.getElementById("cam-timestamp").textContent = new Date().toLocaleTimeString();
-
-  // 3. Weather Pillar
-  document.getElementById("score-weather").textContent = sub.weather_score.toFixed(3);
-  document.getElementById("bar-weather").style.width = `${(sub.weather_score * 100).toFixed(1)}%`;
+  if (sub.weather_score !== undefined) {
+    document.getElementById("score-weather").textContent = sub.weather_score.toFixed(3);
+    document.getElementById("bar-weather").style.width = `${(sub.weather_score * 100).toFixed(1)}%`;
+  }
   if (fusionData.weather) {
     const w = fusionData.weather;
     document.getElementById("val-wind").textContent = `${w.wind_speed_kmh} km/h`;
@@ -358,9 +493,10 @@ function updatePillars(fusionData, latestData) {
     document.getElementById("val-w-source").textContent = w.source;
   }
 
-  // 4. Deforestation Pillar
-  document.getElementById("score-deforest").textContent = sub.deforestation_score.toFixed(3);
-  document.getElementById("bar-deforest").style.width = `${(sub.deforestation_score * 100).toFixed(1)}%`;
+  if (sub.deforestation_score !== undefined) {
+    document.getElementById("score-deforest").textContent = sub.deforestation_score.toFixed(3);
+    document.getElementById("bar-deforest").style.width = `${(sub.deforestation_score * 100).toFixed(1)}%`;
+  }
   if (fusionData.deforestation) {
     const d = fusionData.deforestation;
     document.getElementById("val-ndvi").textContent = d.ndvi.toFixed(3);
@@ -369,7 +505,26 @@ function updatePillars(fusionData, latestData) {
   }
 }
 
-// Update Hardware Status Card
+function updateVisionPillar(vis) {
+  const visClassEl = document.getElementById("val-vis-class");
+  visClassEl.textContent = vis.predicted_label;
+  if (vis.predicted_label === "Fire") {
+    visClassEl.className = "font-mono text-red-400 font-bold";
+  } else if (vis.predicted_label === "Smoke") {
+    visClassEl.className = "font-mono text-amber-400 font-semibold";
+  } else {
+    visClassEl.className = "font-mono text-emerald-400 font-semibold";
+  }
+
+  document.getElementById("val-vis-conf").textContent = `${(vis.confidence * 100).toFixed(1)}%`;
+  document.getElementById("val-vis-lat").textContent = `${vis.latency_ms} ms`;
+  document.getElementById("cam-node-id").textContent = vis.node_id || "ESP32_CAM_01";
+
+  const imgEl = document.getElementById("camera-frame");
+  imgEl.src = `${getApiUrl("/api/v1/telemetry/camera/latest_image")}?t=${new Date().getTime()}`;
+  document.getElementById("cam-timestamp").textContent = new Date().toLocaleTimeString();
+}
+
 function updateHardwareStatus(sensorRecord) {
   if (!sensorRecord) return;
 
@@ -397,7 +552,6 @@ function updateHardwareStatus(sensorRecord) {
   }
 }
 
-// Update Real-Time Telemetry Graph
 function updateChart(records) {
   if (!telemetryChart || !records || records.length === 0) return;
 
@@ -406,7 +560,7 @@ function updateChart(records) {
   const rhData = [];
   const gasData = [];
 
-  records.forEach((r, idx) => {
+  records.forEach((r) => {
     const d = new Date(r.timestamp * 1000);
     labels.push(d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     if (r.telemetry) {
@@ -423,19 +577,126 @@ function updateChart(records) {
   telemetryChart.update();
 }
 
-function setConnectionStatus(online) {
+function appendLiveChartPoint(record) {
+  if (!telemetryChart || !record.telemetry) return;
+  const d = new Date(record.timestamp * 1000);
+  const timeLabel = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+  telemetryChart.data.labels.push(timeLabel);
+  telemetryChart.data.datasets[0].data.push(record.telemetry.temperature_c);
+  telemetryChart.data.datasets[1].data.push(record.telemetry.humidity_percent);
+  telemetryChart.data.datasets[2].data.push(record.telemetry.gas_ppm);
+
+  if (telemetryChart.data.labels.length > 30) {
+    telemetryChart.data.labels.shift();
+    telemetryChart.data.datasets[0].data.shift();
+    telemetryChart.data.datasets[1].data.shift();
+    telemetryChart.data.datasets[2].data.shift();
+  }
+  telemetryChart.update();
+}
+
+function setConnectionStatus(online, label) {
   const dot = document.getElementById("conn-dot");
   const text = document.getElementById("conn-status");
   if (online) {
     dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse";
-    text.textContent = apiBaseUrl ? `Connected: ${apiBaseUrl}` : "Live (Local Gateway)";
+    text.textContent = label || "Live (Connected)";
   } else {
     dot.className = "w-2.5 h-2.5 rounded-full bg-amber-500";
-    text.textContent = apiBaseUrl ? "Reconnecting to Gateway..." : "Cloud Preview (Simulated Telemetry)";
+    text.textContent = label || "Cloud Preview (Simulated Telemetry)";
   }
 }
 
-// Simulated Ingestion for Demo / Supervisor Testing
+// Fallback Demo Data for Cloud Deployments without Live Gateway
+let demoHistory = [];
+function generateDemoData() {
+  const now = Date.now() / 1000;
+  if (demoHistory.length === 0) {
+    for (let i = 20; i >= 0; i--) {
+      demoHistory.push({
+        timestamp: now - (i * 5),
+        telemetry: {
+          temperature_c: 24.5 + Math.sin(i * 0.5) * 2,
+          humidity_percent: 58.0 + Math.cos(i * 0.5) * 4,
+          gas_ppm: 22.0 + Math.random() * 5,
+          smoke_ppm: 12.0,
+          flame_detected: false
+        }
+      });
+    }
+  }
+
+  return {
+    fusion: {
+      confidence_score: 0.142,
+      severity_tier: "Safe",
+      tier_badge: "🟢",
+      tier_id: 0,
+      mode: "Standard Daylight Mode",
+      weights: { sensor: 0.40, vision: 0.30, weather: 0.20, deforestation: 0.10 },
+      is_override: false,
+      sub_scores: {
+        sensor_score: 0.128,
+        vision_score: 0.050,
+        weather_score: 0.280,
+        deforestation_score: 0.250
+      }
+    },
+    latest: {
+      sensor: {
+        node_id: "ESP32_SENSOR_NODE_01",
+        latitude: 33.7431,
+        longitude: 73.0232,
+        telemetry: {
+          temperature_c: 25.4,
+          humidity_percent: 56.2,
+          gas_ppm: 24.8,
+          smoke_ppm: 14.1,
+          flame_detected: false
+        },
+        power: {
+          battery_voltage_v: 3.34,
+          battery_percent: 85,
+          solar_charging: true
+        }
+      },
+      vision: {
+        node_id: "ESP32_CAM_01",
+        predicted_label: "Normal",
+        confidence: 0.992,
+        latency_ms: 45.2
+      }
+    },
+    weather: {
+      temperature_c: 32.0,
+      humidity_percent: 42.0,
+      wind_speed_kmh: 14.5,
+      rain_mm: 0.0,
+      condition: "Clear Sky / Light Breeze",
+      source: "OpenWeatherMap Live API"
+    },
+    deforestation: {
+      ndvi: 0.478,
+      vegetation_desc: "Dense Healthy Forest Canopy",
+      matched_lat: 33.74,
+      matched_lon: 73.02
+    },
+    history: { records: demoHistory }
+  };
+}
+
+function useDemoFallback() {
+  const demo = generateDemoData();
+  updateFusionBanner(demo.fusion);
+  updatePillars(demo, demo.latest);
+  updateHardwareStatus(demo.latest.sensor);
+  updateChart(demo.history.records);
+  updateMapSurveillance(33.7431, 73.0232, 0);
+  setConnectionStatus(false);
+}
+
+// Simulated Ingestion for Supervisor Demo
 async function simulateTelemetry(scenario) {
   let payload = {
     node_id: "ESP32_DEMO_NODE",
@@ -480,8 +741,8 @@ async function simulateTelemetry(scenario) {
       body: JSON.stringify(payload)
     });
     fetchDashboardData(true);
+    fetchAlertIncidents();
   } catch (err) {
-    // In cloud preview fallback mode, append to local demo history
     demoHistory.push({
       timestamp: Date.now() / 1000,
       telemetry: payload.telemetry
@@ -502,5 +763,6 @@ async function simulateTelemetry(scenario) {
       is_override: fusionScores.override
     });
     updateChart(demoHistory);
+    updateMapSurveillance(33.7431, 73.0232, fusionScores.id);
   }
 }
