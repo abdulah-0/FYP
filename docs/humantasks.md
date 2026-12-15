@@ -1,301 +1,252 @@
-# Forest Fire Guardian — Comprehensive Guide for Human Tasks, Hardware Requirements, & System Roadmap
+# Forest Fire Guardian — Human Tasks & Hardware Setup Guide
 
-This document serves as the master guide for all manual tasks that an AI coding agent cannot perform, the minimum hardware required to build a working prototype on a student budget, an audit of remaining features, and technical improvements for Semester 2.
-
----
-
-## 1. Complete Human Tasks Checklist (`What You Must Do Yourself`)
-
-An AI coding assistant can write the firmware, algorithms, server endpoints, and dashboard logic, but it cannot touch physical hardware, navigate human accounts, or conduct physical experiments. Below is the comprehensive step-by-step manual guide.
+Now that the entire software stack (Phases 0–10) is complete and you have the **ESP32-CAM**, **ESP32 Dev Board**, and **all sensors** in hand, this checklist covers every physical, account, configuration, and testing task you need to perform yourself.
 
 ---
 
-### Phase A: Accounts, API Keys & Cloud Services Setup
+## Quick Master Checklist
 
-#### 1. OpenWeatherMap API Key (Weather Spread Modality)
-- **Why**: The edge gateway needs live meteorological data (temperature, wind speed, relative humidity, rain precipitation) to compute the ambient fire propagation threat.
-- **Steps**:
-  1. Go to [https://home.openweathermap.org/users/sign_up](https://home.openweathermap.org/users/sign_up) and register a free account.
-  2. Navigate to **API Keys** in your profile dashboard.
-  3. Generate a key (name it e.g., `FYP-Weather-Key`).
-  4. Copy the 32-character key.
-  5. In your project root, open `.env` (or copy `.env.example` to `.env`):
+- [ ] **1. Set up `.env` & API Keys** (OpenWeatherMap, optional Telegram Bot, optional GEE)
+- [ ] **2. Pre-download Vision Model Weights** (one-time Hugging Face cache check)
+- [ ] **3. Wire the Sensor Node** (ESP32 Dev Board + DHT22 + MQ-2 + IR Flame + optional Battery Divider)
+- [ ] **4. Assemble & Connect the Vision Node** (ESP32-CAM + OV2640 ribbon + Programmer/Power)
+- [ ] **5. Install Arduino IDE, ESP32 Board Package & Libraries**
+- [ ] **6. Configure Wi-Fi & Laptop IP in Firmware + Open Firewall Port 8000**
+- [ ] **7. Flash Both Boards & Verify Serial Monitor Output**
+- [ ] **8. Start the Edge Gateway & Open the GIS Dashboard**
+- [ ] **9. Run Physical Burn-In, Calibration & Controlled Fire/Smoke Tests**
+- [ ] **10. Record Real-World Validation Evidence for Your FYP Thesis**
+
+---
+
+## Step 1: Accounts, API Keys & `.env` Configuration
+
+1. In the project root (`C:\Users\snake\OneDrive\Desktop\FYP`), copy `.env.example` to `.env`:
+   ```powershell
+   copy .env.example .env
+   ```
+2. **OpenWeatherMap API Key (Required for live weather risk)**:
+   - Sign up at [https://home.openweathermap.org/users/sign_up](https://home.openweathermap.org/users/sign_up).
+   - Go to **API Keys** in your profile and generate a key (takes 10–30 minutes to activate).
+   - Add it to `.env`:
      ```env
-     WEATHER_API_KEY=your_actual_32_character_api_key_here
+     WEATHER_API_KEY=your_actual_32_character_key
      WEATHER_LAT=33.7431
      WEATHER_LON=73.0232
      ```
-  6. *Note*: New OpenWeatherMap keys typically take 10 to 30 minutes to activate globally.
-
-#### 2. Google Earth Engine (GEE) Account & Sentinel-2 Access (Deforestation Modality)
-- **Why**: Required if you wish to pull fresh Sentinel-2 multispectral satellite imagery directly from Google Earth Engine servers rather than using the pre-cached Margalla Hills risk layer.
-- **Steps**:
-  1. Go to [https://code.earthengine.google.com/](https://code.earthengine.google.com/) and register with your Google account.
-  2. Select **Non-commercial / Academic / Student** project.
-  3. Wait for the approval confirmation email (usually instant to 24 hours).
-  4. In your terminal, run:
-     ```bash
-     earthengine authenticate
+3. **Telegram Bot Alerts (Optional — for instant phone alerts on `🔴 Fire Detected`)**:
+   - Open Telegram and message **`@BotFather`** -> send `/newbot` -> follow prompts -> copy the **Bot Token**.
+   - Message **`@userinfobot`** (or `@RawDataBot`) to get your numeric **Chat ID**.
+   - Add these to `.env`:
+     ```env
+     TELEGRAM_BOT_TOKEN=123456789:ABCdef...
+     TELEGRAM_CHAT_ID=your_numeric_chat_id
      ```
-  5. A browser window will open. Sign into your Google account, grant permission, and paste the authorization token back into the terminal.
-
-#### 3. Hugging Face Pretrained Vision Weights Verification
-- **Model**: `prithivMLmods/Forest-Fire-Detection` (SigLIP2, 92.9M params).
-- **Steps**:
-  1. Run the one-time verification script locally on your PC:
-     ```bash
-     py -3.13 packages/cv-inference/infer.py
-     ```
-  2. The script will automatically download the PyTorch weights (~370 MB) to your local Hugging Face cache (`~/.cache/huggingface/hub/`).
-  3. If deploying to a Raspberry Pi without active field internet, copy the `~/.cache/huggingface/` directory from your PC to the Raspberry Pi's `/home/pi/.cache/` directory.
+4. **Google Earth Engine (Optional)**:
+   - The repository already includes the pre-computed 390-node Margalla Hills NDVI risk layer (`packages/deforestation/cache/risk_layer.json`).
+   - Only if you want to pull fresh live Sentinel-2 imagery for new coordinates, register at [https://code.earthengine.google.com/](https://code.earthengine.google.com/) (Academic/Student) and run `earthengine authenticate`.
 
 ---
 
-### Phase B: Hardware Prototyping, Wiring, & Flashing
+## Step 2: One-Time Vision Model Weights Check
 
-#### 1. Tooling & Software Setup
-1. **Arduino IDE or PlatformIO**:
-   - Install [Arduino IDE 2.x](https://www.arduino.cc/en/software) or the **PlatformIO** extension in VS Code.
-2. **USB Drivers**:
-   - Install **CH340** or **CP2102** USB-to-UART bridge drivers depending on the USB chip on your ESP32 board.
-3. **Board Packages**:
-   - In Arduino IDE, go to `Preferences` -> `Additional Boards Manager URLs` and add:
-     `https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json`
-   - In Boards Manager, search for `esp32` by Espressif Systems and install it.
-4. **Required Arduino Libraries**:
-   - `DHT sensor library` by Adafruit
-   - `Adafruit Unified Sensor`
-   - `ArduinoJson` (v6 or v7)
+Before running the live gateway with the ESP32-CAM, verify the pretrained SigLIP2 model (`prithivMLmods/Forest-Fire-Detection`, ~370 MB) is cached locally:
 
----
-
-#### 2. Wiring the Sensor Node (ESP32 Dev Module)
-
-| Component | Sensor Pin | ESP32 Pin | Notes |
-|---|---|---|---|
-| **DHT22** | VCC | 3.3V or 5V | Provide stable power |
-| **DHT22** | DATA | **GPIO 4** | Add a 10kΩ pull-up resistor between VCC and DATA if module lacks one |
-| **DHT22** | GND | GND | Common ground |
-| **MQ-2** | VCC | **5V (VIN)** | **Important**: MQ-2 internal heater requires 5V to detect gas/smoke |
-| **MQ-2** | AOUT (Analog) | **GPIO 34** | ADC1 pin (safe with Wi-Fi active). Use voltage divider if output > 3.3V |
-| **MQ-2** | GND | GND | Common ground |
-| **Flame Sensor** | VCC | 3.3V | Infrared photodiode |
-| **Flame Sensor** | DOUT (Digital) | **GPIO 18** | Active LOW / HIGH threshold |
-| **Flame Sensor** | AOUT (Analog) | **GPIO 35** | ADC1 pin |
-| **Flame Sensor** | GND | GND | Common ground |
-| **Battery Divider** | Battery Positive (+) | **GPIO 36 (VP)** | Connect through a 100kΩ / 100kΩ voltage divider |
-
-> [!WARNING]
-> **MQ-2 Preheating Requirement**: When first powering on a new MQ-2 sensor, its internal tin dioxide ($SnO_2$) heating element requires a 24-hour initial burn-in period, and at least 3-5 minutes of warm-up each time it is powered on before readings stabilize.
-
----
-
-#### 3. Wiring & Flashing the Vision Node (ESP32-CAM)
-
-ESP32-CAM modules do not have an onboard USB port. You will use either an **ESP32-CAM-MB micro-USB shield** (recommended) or an **FTDI USB-to-TTL programmer**.
-
-##### If using FTDI USB-to-TTL:
-1. Set the FTDI jumper to **5V** (the ESP32-CAM brownout detector triggers easily on 3.3V).
-2. Wire FTDI to ESP32-CAM:
-   - FTDI `VCC` -> ESP32-CAM `5V`
-   - FTDI `GND` -> ESP32-CAM `GND`
-   - FTDI `TX`  -> ESP32-CAM `U0R` (GPIO 3)
-   - FTDI `RX`  -> ESP32-CAM `U0T` (GPIO 1)
-3. **Flashing Mode**: Connect ESP32-CAM **`GPIO 0` to `GND`** before plugging the USB in.
-4. Open `apps/firmware/cam-node/cam-node.ino` in Arduino IDE.
-5. Select Board: `AI Thinker ESP32-CAM`.
-6. Select Port, press the onboard **RESET button**, and click **Upload**.
-7. Once upload completes, **disconnect `GPIO 0` from `GND`**, and press RESET to run the firmware.
-
----
-
-#### 4. Configuring Wi-Fi & Gateway IP in Firmware
-Before uploading code to the ESP32 and ESP32-CAM:
-1. Open `apps/firmware/sensor-node/sensor-node.ino`.
-2. Update the Wi-Fi credentials and Gateway IP address:
-   ```cpp
-   const char* WIFI_SSID     = "Your_WiFi_Name";        // e.g. Mobile Hotspot or Home Wi-Fi
-   const char* WIFI_PASSWORD = "Your_WiFi_Password";
-   const char* GATEWAY_URL   = "http://192.168.1.100:8000/api/v1/telemetry/sensor";
-   ```
-3. Open `apps/firmware/cam-node/cam-node.ino` and update the same Wi-Fi credentials and Gateway camera endpoint:
-   ```cpp
-   const char* WIFI_SSID     = "Your_WiFi_Name";
-   const char* WIFI_PASSWORD = "Your_WiFi_Password";
-   const char* GATEWAY_URL   = "http://192.168.1.100:8000/api/v1/telemetry/camera/frame";
-   ```
-*(Replace `192.168.1.100` with your laptop or Raspberry Pi's actual local IPv4 address, found via `ipconfig` on Windows or `hostname -I` on Linux).*
-
----
-
-### Phase C: Edge Gateway Execution
-
-#### Running the Gateway on Your Laptop / PC (Fastest & Free)
-1. Open terminal in the project directory:
-   ```bash
-   py -3.13 -m uvicorn apps.edge-gateway.ingest.server:app --host 0.0.0.0 --port 8000
-   ```
-2. Open your browser to `http://localhost:8000/` or `http://localhost:8000/dashboard`.
-3. Power on the ESP32 and ESP32-CAM. You will see live incoming telemetry and camera frames appear automatically on the dashboard!
-
-#### Running the Gateway on a Raspberry Pi (Field Setup)
-1. Flash **Raspberry Pi OS (64-bit)** onto a 32GB microSD card using the Raspberry Pi Imager.
-2. Clone your GitHub repository onto the Pi:
-   ```bash
-   git clone https://github.com/abdulah-0/FYP.git
-   cd FYP
-   ```
-3. Install dependencies:
-   ```bash
-   sudo apt update && sudo apt install -y python3-pip python3-venv
-   python3 -m venv venv
-   source venv/bin/activate
-   pip install -r packages/ml-classifier/requirements.txt
-   pip install -r packages/cv-inference/requirements.txt
-   pip install -r packages/fusion-engine/requirements.txt
-   pip install fastapi uvicorn requests python-dotenv pillow
-   ```
-4. Start the service:
-   ```bash
-   python3 -m uvicorn apps.edge-gateway.ingest.server:app --host 0.0.0.0 --port 8000
-   ```
-
----
-
-### Phase D: Physical Testing & Validation Procedures
-
-1. **Controlled Flame Test**:
-   - Bring a small lighter or match safely ~30-50 cm in front of the flame sensor and camera.
-   - Observe the IR flame sensor trigger active LOW and the camera frame register flame confidence $>90\%$.
-   - Confirm the fusion banner switches immediately to `🔴 Fire Detected` with an active override badge.
-2. **Controlled Smoke Test**:
-   - Safely blow out a match or light an incense stick near the MQ-2 sensor.
-   - Observe the analog gas reading jump from baseline (~20-40 ppm) to $>200\text{ ppm}$.
-   - Check the rolling historical chart in the dashboard for the corresponding spike in gas concentration.
-3. **Data Recording for Thesis Evaluation**:
-   - The edge gateway automatically logs all events into `data/raw/sensor_telemetry.jsonl`.
-   - Keep these raw logs! You will use them in your final FYP report to calculate detection latency, false alarm rate, and classification accuracy.
-
----
-
-## 2. Minimum Hardware Required for a Working Prototype
-
-You **do not** need to spend a large budget buying solar panels, outdoor enclosures, or expensive charge controllers to build and demonstrate a prototype.
-
-Here is the breakdown of the **Absolute Minimum Budget Prototype** vs. the **Full Field-Ready Prototype**:
-
-```
-+---------------------------------------------------------------------------------------------------+
-|                               BARE MINIMUM BENCH PROTOTYPE (~$18 - $24)                            |
-|                                                                                                   |
-|  [DHT22 / DHT11] -----\                                                                           |
-|  [MQ-2 Gas Sensor] ----+---> [ESP32 Dev Board] ----- Wi-Fi -----> [Your Existing Laptop / PC]     |
-|  [IR Flame Sensor] ---/           (Powered via USB)                  (Acting as Edge Gateway      |
-|                                                                      & Hosting Web Dashboard)     |
-|  [OV2640 Camera] ----------> [ESP32-CAM + Shield] - Wi-Fi ------->           |                    |
-|                                   (Powered via USB)                          v                    |
-|                                                                    [OpenWeatherMap API]           |
-+---------------------------------------------------------------------------------------------------+
+```powershell
+py -3.13 packages/cv-inference/infer.py
 ```
 
-### Table 1: Bare Minimum Prototype (Everything you need to demonstrate the FYP)
+Once this completes cleanly, the model is cached in your user profile (`~/.cache/huggingface/hub/`) and will load offline on future runs.
 
-| Item | Component | Est. Quantity | Purpose | Est. Cost (USD / PKR) |
+---
+
+## Step 3: Hardware Wiring — Sensor Node (ESP32 Dev Module)
+
+All pin numbers below **match the exact `#define` constants** in [sensor-node.ino](file:///c:/Users/snake/OneDrive/Desktop/FYP/apps/firmware/sensor-node/sensor-node.ino).
+
+> [!CAUTION]
+> **Power & Voltage Safety**:
+> - **Unplug USB power** before making or changing breadboard connections.
+> - **ESP32 GPIOs are 3.3V logic only** (not 5V tolerant).
+> - **MQ-2 heater requires 5V (`VIN`)**, so power its `VCC` from the ESP32 `VIN` (5V) pin, **not** `3.3V`. In heavy smoke, the MQ-2 `AOUT` pin can rise above `3.3V`—if you have resistors, place a voltage divider on `AOUT` (e.g., `1kΩ` between `AOUT` and `GPIO 34`, and `2kΩ` between `GPIO 34` and `GND`) to cap the ADC input safely at `3.3V`.
+
+### Exact Pinout Table (`sensor-node.ino`)
+
+| Component | Module Pin | Connect To (ESP32 Dev Board) | Firmware Constant | Notes |
 |---|---|---|---|---|
-| **1** | **ESP32 Dev Module** (ESP-WROOM-32) | 1 | Microcontroller for sensor node | ~$3.50 / PKR 1,100 |
-| **2** | **DHT11 or DHT22** Sensor | 1 | Ambient temperature & relative humidity | ~$1.50 / PKR 450 (DHT11) or ~$3.00 / PKR 850 (DHT22) |
-| **3** | **MQ-2 Gas / Smoke Sensor Module** | 1 | Combustible gas & smoke detection | ~$1.80 / PKR 550 |
-| **4** | **IR Flame Sensor Module** (760nm–1100nm) | 1 | Optical infrared flame detection | ~$0.80 / PKR 250 |
-| **5** | **ESP32-CAM with OV2640 Module** | 1 | Captures camera frames for CV model | ~$5.50 / PKR 1,600 |
-| **6** | **ESP32-CAM-MB USB Programmer Base Shield** | 1 | Plugs ESP32-CAM directly into USB for flashing & power | ~$1.80 / PKR 500 |
-| **7** | **Solderless Breadboard (830 or 400 tie-points)** | 1 | Circuit assembly without soldering | ~$1.50 / PKR 400 |
-| **8** | **Jumper Wires (Dupont Male-Female & Male-Male)** | 1 set (20 pcs) | Interconnecting sensors to ESP32 | ~$1.00 / PKR 300 |
-| **9** | **Micro-USB Cables** | 2 | Powering and flashing ESP32 & ESP32-CAM from USB charger or laptop | Owned / ~$1.50 |
-| **10** | **Laptop / Existing PC** | 1 | Runs Gateway Server & Dashboard (Replaces Raspberry Pi!) | Already owned ($0) |
-| **TOTAL** | — | — | **Complete Functional FYP System** | **~$18 - $20 USD / ~PKR 5,500 - 6,500** |
+| **DHT22** (or DHT11) | `VCC` (`+`) | `3.3V` | — | Use `3.3V` for safe logic levels |
+| **DHT22** (or DHT11) | `DATA` (`OUT`) | **`GPIO 4`** (`D4`) | `PIN_DHT` | 3-pin breakout modules already have a built-in pull-up resistor; if using a bare 4-pin sensor, add a `10kΩ` resistor between `VCC` and `DATA` |
+| **DHT22** (or DHT11) | `GND` (`-`) | `GND` | — | Common ground |
+| **MQ-2 Gas/Smoke** | `VCC` | **`VIN` (5V)** | — | Internal tin-dioxide ($SnO_2$) heater needs 5V |
+| **MQ-2 Gas/Smoke** | `AOUT` (`AO`) | **`GPIO 34`** (`D34`) | `PIN_MQ2_ANALOG` | ADC1 input-only pin (works reliably alongside Wi-Fi). Leave `DOUT` unconnected |
+| **MQ-2 Gas/Smoke** | `GND` | `GND` | — | Common ground |
+| **IR Flame Sensor** | `VCC` | `3.3V` | — | Powered at 3.3V so digital/analog outputs stay $\le 3.3\text{V}$ |
+| **IR Flame Sensor** | `DOUT` (`DO`) | **`GPIO 15`** (`D15`) | `PIN_FLAME_DIGITAL` | Active `LOW` when IR flame is detected |
+| **IR Flame Sensor** | `AOUT` (`AO`) | **`GPIO 35`** (`D35`) | `PIN_FLAME_ANALOG` | ADC1 input-only pin (`< 1500` triggers flame override) |
+| **IR Flame Sensor** | `GND` | `GND` | — | Common ground |
+| **Battery Monitor** *(Optional)* | Divider Midpoint | **`GPIO 32`** (`D32`) | `PIN_BATTERY_ADC` | **For LiFePO4 battery**: `Battery (+)` -> `100kΩ` -> `GPIO 32` -> `100kΩ` -> `GND`. **If testing on USB without a battery**: you can leave `GPIO 32` unconnected (battery % in UI will fluctuate due to floating ADC) or tie `GPIO 32` to `3.3V` through a `10kΩ` resistor so it reports a steady reading |
+
+### Visual Wiring Summary
+
+```
+                  ESP32 Dev Module (WROOM-32)
+                 +---------------------------+
+  DHT22 DATA --->| GPIO 4               VIN  |<--- MQ-2 VCC (5V)
+  Flame DOUT --->| GPIO 15              3.3V |---> DHT22 VCC, Flame VCC
+  MQ-2 AOUT  --->| GPIO 34 (ADC1)       GND  |<--- All Sensor GNDs (Common Ground)
+  Flame AOUT --->| GPIO 35 (ADC1)            |
+  Batt Div   --->| GPIO 32 (ADC1, optional)  |
+                 +---------------------------+
+```
 
 > [!TIP]
-> **Key Cost-Saving Insight**: You **do not** need to buy a Raspberry Pi 4 (which costs ~$60–$90 / PKR 20,000–30,000) for your initial defense or prototype demonstration. Your laptop runs the Python FastAPI gateway, SigLIP2 vision classifier, fusion engine, and dashboard significantly faster than a Raspberry Pi!
+> **Using a DHT11 instead of DHT22?**
+> If you bought a blue **DHT11** instead of a white **DHT22**, change line 38 of `apps/firmware/sensor-node/sensor-node.ino` from:
+> `#define DHT_TYPE DHT22` to `#define DHT_TYPE DHT11`.
 
 ---
 
-### Table 2: Optional Field Hardware (Only if outdoor deployment is required)
+## Step 4: Hardware Assembly & Flashing Setup — Vision Node (ESP32-CAM)
 
-| Component | Purpose | When to Buy |
-|---|---|---|
-| **Raspberry Pi 3B+ / 4B** | Standalone edge gateway in the field | Only if you must show an isolated field gateway box without a laptop |
-| **5W – 10W Solar Panel (6V / 12V)** | Outdoor battery harvesting | Only if outdoor solar endurance testing is required |
-| **LiFePO4 Solar Charge Controller** (e.g. CN3809 / TP5000) | Charging LiFePO4 cells safely | Required only if using solar panel |
-| **3.2V 32700 or 18650 LiFePO4 Battery** | Safe, long-life, thermally stable power | Required only for off-grid outdoor node |
-| **IP65 Weatherproof Junction Box** | Housing sensors and electronics in rain | Final prototype packaging |
+1. **Seat the OV2640 Camera Ribbon Cable**:
+   - Gently flip up the tiny black locking tab on the ESP32-CAM's CSI connector.
+   - Slide the OV2640 ribbon cable in firmly with the **metallic contacts facing down toward the PCB** (blue stiffener facing up).
+   - Press the black locking tab back down to lock it.
+   - *(Optional)* Put a tiny piece of electrical tape on the back of the metal camera housing so it doesn't short against the SD card slot.
 
----
+2. **Connect for Flashing & Power**:
+   - **Option A — Using an ESP32-CAM-MB USB Shield (Recommended)**:
+     1. Snap the ESP32-CAM onto the USB shield (make sure pins align properly and the antenna end is not reversed).
+     2. Plug a data-capable Micro-USB cable into your PC.
+   - **Option B — Using an FTDI USB-to-TTL Adapter**:
+     1. Set the FTDI voltage jumper to **5V** (3.3V often causes brownout resets when Wi-Fi/camera turns on).
+     2. Wire the pins:
+        - FTDI `VCC (5V)` -> ESP32-CAM `5V`
+        - FTDI `GND` -> ESP32-CAM `GND`
+        - FTDI `TX` -> ESP32-CAM `U0R` (`GPIO 3`)
+        - FTDI `RX` -> ESP32-CAM `U0T` (`GPIO 1`)
+     3. **Enable Flashing Mode**: Connect a jumper wire between ESP32-CAM **`GPIO 0` and `GND`** before plugging into USB.
+     4. After uploading finishes, **remove the `GPIO 0` to `GND` jumper** and press the **RST** button on the bottom of the ESP32-CAM so it boots normally.
 
-## 3. Implementation Status Audit: What is Completed vs. Left to Implement
-
-### Completed System Capabilities (Phases 0 – 7)
-
-```
-[Completed Monorepo Architecture]
-   ├── [apps/firmware/sensor-node]    -> ESP32 C++ DHT22, MQ-2, Flame Sensor, Battery ADC
-   ├── [apps/firmware/cam-node]       -> ESP32-CAM C++ OV2640 JPEG Capture
-   ├── [packages/ml-classifier]       -> Random Forest Classifier (89.8% Acc, 0.898 F1, 100% Fire Precision)
-   ├── [packages/cv-inference]        -> SigLIP2 Forest Fire Classifier Wrapper & Heuristic Fallback
-   ├── [packages/deforestation]       -> Sentinel-2 NDVI Computation & 390-cell Margalla Hills Cache
-   ├── [apps/edge-gateway/fusion]     -> WeatherRiskService (OpenWeatherMap + FWI Index) + GatewayFusionManager
-   ├── [packages/fusion-engine]       -> MultiModalFusionEngine (40% Sensor, 30% Vision, 20% Weather, 10% Deforest)
-   ├── [apps/edge-gateway/ingest]     -> FastAPI Ingest Server (REST endpoints, history logging, static SPA mount)
-   └── [apps/dashboard]               -> Single-Page Dashboard (Tailwind CSS, Chart.js trends, live simulation)
-```
-
-All **23 unit & integration tests** across all 5 test suites are passing.
+> [!WARNING]
+> **Avoid Brownout Resets**: If the Serial Monitor prints `Brownout detector was triggered`, your USB port or jumper wire is dropping voltage. Use a shorter, thicker USB cable, a powered USB hub, or a dedicated 5V 2A phone charger after flashing.
 
 ---
 
-### Features Remaining to be Implemented (Semester 2 Scope)
+## Step 5: Arduino IDE & Library Installation
 
-Based on `docs/implementation-plan.md`, the following tasks are scheduled for Semester 2:
-
-| Phase | Milestone | Description | Priority |
-|---|---|---|---|
-| **Phase 8** | **Adaptive Fusion Weight Calibration** | Load fusion weights dynamically from external config; sweep weights across labeled validation data; implement environmental weight adaptation (e.g., downweight camera at night/fog, upweight sensors). | High |
-| **Phase 9** | **GIS Interactive Map & Remote Alerts** | Integrate interactive Leaflet.js / OpenStreetMap map on dashboard displaying node GPS position, danger perimeter, and NDVI satellite polygons. Add SMS / WhatsApp / Telegram alert dispatcher on `🔴 Fire Detected`. | High |
-| **Phase 10** | **Academic Validation, Benchmarking & Report** | Compute confusion matrix, ROC curves, and false-alarm rejection metrics on real test data. Benchmark inference latency on edge hardware. Final thesis documentation. | High |
+1. Install **[Arduino IDE 2.x](https://www.arduino.cc/en/software)** (or PlatformIO in VS Code).
+2. Install USB-to-UART drivers if your PC doesn't detect a COM port:
+   - **CP2102** or **CH340** drivers (depending on the black/square chip near the USB port).
+3. **Add ESP32 Board Support** in Arduino IDE:
+   - Go to **File -> Preferences -> Additional Boards Manager URLs** and add:
+     `https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json`
+   - Go to **Tools -> Board -> Boards Manager**, search **`esp32`** by *Espressif Systems*, and install it.
+4. **Install Required Libraries** (**Tools -> Manage Libraries**):
+   - **`DHT sensor library`** by Adafruit
+   - **`Adafruit Unified Sensor`**
+   - **`ArduinoJson`** (v7.x recommended — `JsonDocument doc;` in `sensor-node.ino` uses v7 syntax)
 
 ---
 
-## 4. Suggested Architectural & Technical Improvements
+## Step 6: Configure Wi-Fi, Gateway IP & Windows Firewall
 
-To make your Final Year Project stand out and score high marks during thesis defense, consider the following technical improvements:
+1. **Find your PC's local IPv4 address**:
+   - Open PowerShell / Command Prompt and run:
+     ```powershell
+     ipconfig
+     ```
+   - Look under your active **Wi-Fi** adapter for `IPv4 Address` (for example, `192.168.1.100` or `192.168.43.xxx` if using a mobile hotspot).
+   - *Both your PC, the ESP32 Dev Board, and the ESP32-CAM must be on the exact same 2.4 GHz Wi-Fi network.* (ESP32 does **not** support 5 GHz Wi-Fi).
 
-### 1. Vision Model Quantization for Edge Hardware (ONNX / OpenVINO / TFLite)
-- **Current State**: `packages/cv-inference/infer.py` loads the full SigLIP2 PyTorch model (~370MB weights, FP32). While fast on a PC, running PyTorch on an ARM-based Raspberry Pi CPU takes 2–4 seconds per frame.
-- **Improvement**: Export the SigLIP2 model or fine-tuned MobileNetV3 to **ONNX Runtime (INT8)** or **OpenVINO**.
-- **Impact**: Cuts frame inference latency to $<150\text{ ms}$ on Raspberry Pi with 75% memory reduction.
+2. **Edit [sensor-node.ino](file:///c:/Users/snake/OneDrive/Desktop/FYP/apps/firmware/sensor-node/sensor-node.ino) (lines 20–30)**:
+   ```cpp
+   const char* WIFI_SSID     = "YOUR_2.4GHZ_WIFI_SSID";
+   const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+   const char* GATEWAY_HOST  = "YOUR_LAPTOP_IPV4"; // e.g. "192.168.1.100"
+   const int   GATEWAY_PORT  = 8000;
+   ```
 
-### 2. Time-of-Day Adaptive Multi-Modal Fusion
-- **Current State**: Fixed weights ($0.40 \times S + 0.30 \times V + 0.20 \times W + 0.10 \times D$).
-- **Improvement**: Add context-aware dynamic reweighting:
-  - **Night Mode (6 PM – 6 AM)**: Optical camera cannot see smoke in the dark. Automatically adjust weights to:
-    $$\text{Night Confidence} = (0.60 \times S_{\text{sensor}}) + (0.10 \times S_{\text{vision}}) + (0.20 \times S_{\text{weather}}) + (0.10 \times S_{\text{deforestation}})$$
-  - **Heavy Rain Conditions**: If Weather API detects $>5\text{ mm}$ rain, automatically suppress false smoke alerts triggered by fog or mist.
-- **Impact**: Demonstrates advanced cognitive intelligence to external FYP examiners.
+3. **Edit [cam-node.ino](file:///c:/Users/snake/OneDrive/Desktop/FYP/apps/firmware/cam-node/cam-node.ino) (lines 16–24)**:
+   ```cpp
+   const char* WIFI_SSID     = "YOUR_2.4GHZ_WIFI_SSID";
+   const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+   const char* GATEWAY_HOST  = "YOUR_LAPTOP_IPV4"; // e.g. "192.168.1.100"
+   const int   GATEWAY_PORT  = 8000;
+   ```
 
-### 3. Instant Push Alerts (Telegram Bot / WhatsApp API)
-- **Current State**: The dashboard alerts whoever has the web page open.
-- **Improvement**: Add a lightweight webhook in `server.py` that dispatches a Telegram message with the photo snapshot directly to forest rangers' phones whenever `🔴 Fire Detected` triggers:
-  ```python
-  def send_telegram_alert(photo_path, risk_data):
-      # Sends immediate image + coordinates to Telegram Bot
-  ```
-- **Impact**: Provides practical real-world utility for emergency response teams.
+4. **Allow Port 8000 in Windows Firewall**:
+   - When you first start `uvicorn --host 0.0.0.0 --port 8000`, Windows Defender Firewall may pop up—click **Allow access** (check both Private and Public if using a hotspot).
+   - Or run this in an **Administrator PowerShell** so ESP32 boards aren't blocked:
+     ```powershell
+     New-NetFirewallRule -DisplayName "FYP Edge Gateway 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow
+     ```
 
-### 4. WebSocket Streaming instead of HTTP Polling
-- **Current State**: Dashboard polls `GET /api/v1/telemetry/latest` every 2 seconds.
-- **Improvement**: Upgrade `server.py` with FastAPI WebSocket endpoint `/ws/telemetry` to push new sensor readings to the frontend the millisecond they arrive from the ESP32.
-- **Impact**: Eliminates network polling overhead and reduces browser latency to near-zero.
+---
 
-### 5. SQLite / DuckDB Historical Telemetry Store
-- **Current State**: Logs saved to flat JSONL file `data/raw/sensor_telemetry.jsonl`.
-- **Improvement**: Store telemetry snapshots in a lightweight SQLite database (`telemetry.db`) with timestamp indexing.
-- **Impact**: Enables historical date-range filtering, 24-hour peak temperature analytics, and report exports directly from the dashboard.
+## Step 7: Flash Both Boards
+
+1. **Flash Sensor Node (`sensor-node.ino`)**:
+   - Connect ESP32 Dev Board via USB.
+   - Select **Board**: `ESP32 Dev Module`.
+   - Select the correct **COM Port**.
+   - Click **Upload** (if it sticks on `Connecting........`, hold the **`BOOT`** button on the ESP32 until uploading starts).
+   - Open **Serial Monitor** at **`115200` baud** to verify Wi-Fi connection.
+
+2. **Flash Vision Node (`cam-node.ino`)**:
+   - Connect ESP32-CAM (with `GPIO 0 -> GND` if using FTDI, or via ESP32-CAM-MB shield).
+   - Select **Board**: `AI Thinker ESP32-CAM`.
+   - Set **Partition Scheme**: `Huge APP (3MB No OTA/1MB SPIFFS)` (if available).
+   - Select the **COM Port** and click **Upload**.
+   - *(FTDI users)* Disconnect `GPIO 0` from `GND` and press **RST**.
+   - Open **Serial Monitor** at **`115200` baud** and verify `[Camera] Initialized successfully.` and Wi-Fi connection.
+
+---
+
+## Step 8: Start the Edge Gateway & Live Dashboard
+
+1. Open a terminal in `C:\Users\snake\OneDrive\Desktop\FYP` and start the FastAPI Edge Gateway:
+   ```powershell
+   py -3.13 -m uvicorn apps.edge-gateway.ingest.server:app --host 0.0.0.0 --port 8000
+   ```
+2. Open your browser to:
+   - **`http://localhost:8000/`** (or **`http://localhost:8000/dashboard`**)
+3. Watch the Serial Monitors on both ESP32 boards:
+   - Sensor node should print `[HTTP] POST 200 OK` every 5 seconds.
+   - ESP32-CAM should print `[HTTP] POST frame 200 OK` every 10 seconds.
+4. On the dashboard, confirm:
+   - Live temperature, humidity, and gas/smoke values update.
+   - The ESP32-CAM thumbnail updates with real camera frames.
+   - The WebSocket badge shows **Connected**.
+
+---
+
+## Step 9: Physical Burn-In, Calibration & Controlled Tests
+
+1. **MQ-2 Sensor Burn-In & Warm-Up**:
+   - A brand-new MQ-2 sensor needs **3–5 minutes** of powered warm-up per session (and ideally a few hours of initial burn-in) for its baseline `gas_ppm` reading to settle.
+   - Observe the baseline clean-air ppm in your room and note it down.
+
+2. **Adjust IR Flame Sensor Sensitivity**:
+   - Point a lighter flame ~30 cm away from the IR flame sensor.
+   - If the sensor's onboard detection LED doesn't turn on (or stays stuck on under room lights), turn the **blue potentiometer screw** with a small screwdriver until it triggers cleanly only when a flame is present.
+
+3. **Run Controlled Validation Tests (Safely!)**:
+   - **Test 1 — Baseline (Safe)**: Leave both nodes in normal room conditions for 5 minutes. Verify tier stays `🟢 Safe`.
+   - **Test 2 — Smoke Test (Warning / High Risk)**: Safely blow out a match or hold an incense stick near the MQ-2 sensor (and in camera view). Verify `gas_ppm` and `smoke_ppm` spike on the Chart.js graph.
+   - **Test 3 — Flame Test (Fire Detected)**: Safely hold a lighter 30–50 cm in front of both the IR flame sensor and ESP32-CAM. Verify the dashboard switches to `🔴 Fire Detected`, logs an incident in the Emergency Incident Log, and sends a Telegram alert (if configured).
+
+---
+
+## Step 10: Collect Real Hardware Evidence for Your FYP Thesis
+
+1. **Preserve Real Telemetry Logs**:
+   - The gateway automatically saves real hardware readings to:
+     - `data/telemetry.db` (SQLite database)
+     - `data/raw/sensor_telemetry.jsonl` (JSON lines log)
+     - `data/raw/camera_frames/ESP32_CAM_NODE_01_latest.jpg` (latest captured frame)
+2. **Take Photos & Screenshots**:
+   - Photo of your wired breadboard + ESP32-CAM hardware setup.
+   - Screenshots of the GIS Dashboard showing `🟢 Safe` baseline vs `🔴 Fire Detected` during your controlled lighter/smoke test.
+3. **Include in Final Report**:
+   - Combine your real hardware test results with the automated benchmark metrics in [validation_benchmark_report.md](file:///c:/Users/snake/OneDrive/Desktop/FYP/docs/validation_benchmark_report.md) for your final thesis defense.

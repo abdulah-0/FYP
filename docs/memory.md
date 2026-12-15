@@ -188,6 +188,15 @@
   - [x] All 23 monorepo unit and integration tests passing across monorepo.
   - [x] Working: Yes.
 
+### Hardware Setup & Human Tasks Guide Update (`docs/humantasks.md`)
+- **Task**: Rewrite `docs/humantasks.md` as a dedicated, hardware-ready manual aligned with the completed codebase (`sensor-node.ino`, `cam-node.ino`, `.env.example`, and `notifier.py`).
+- **Why**: User acquired the ESP32-CAM module and physical sensors and needed exact pin-by-pin wiring matching the firmware, ESP32-CAM flashing instructions, `.env` API/Telegram setup, Windows firewall configuration, and physical burn-in/testing procedures.
+- **What was done**:
+  - Updated [humantasks.md](file:///c:/Users/snake/OneDrive/Desktop/FYP/docs/humantasks.md) with exact GPIO mappings from `sensor-node.ino` (DHT22 `GPIO 4`, MQ-2 `GPIO 34` on `VIN 5V`, IR Flame `DOUT GPIO 15` / `AOUT GPIO 35`, Battery Divider `GPIO 32`), ESP32-CAM OV2640 assembly & FTDI/MB-shield flashing steps, `.env` setup (OpenWeatherMap, Telegram Bot), Windows firewall port 8000 rule, and controlled smoke/flame test steps.
+- **Status / Verification**:
+  - [x] Pinout table cross-checked directly against `apps/firmware/sensor-node/sensor-node.ino` and `apps/firmware/cam-node/cam-node.ino`.
+  - [x] Working: Yes.
+
 ---
 
 
