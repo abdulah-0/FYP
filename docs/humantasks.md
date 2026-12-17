@@ -1,6 +1,6 @@
 # Forest Fire Guardian — Human Tasks & Hardware Setup Guide
 
-Now that the entire software stack (Phases 0–10) is complete and you have the **ESP32-CAM**, **ESP32 Dev Board**, and **all sensors** in hand, this checklist covers every physical, account, configuration, and testing task you need to perform yourself.
+Now that the entire software stack (Phases 0–10) is complete and you have the **ESP32-CAM** (with its USB connector/programmer) and **all sensors** in hand, this checklist covers every physical, account, configuration, and testing task you need to perform yourself on your **single-board ESP32-CAM + Sensors** setup.
 
 ---
 
@@ -8,14 +8,13 @@ Now that the entire software stack (Phases 0–10) is complete and you have the 
 
 - [ ] **1. Set up `.env` & API Keys** (OpenWeatherMap, optional Telegram Bot, optional GEE)
 - [ ] **2. Pre-download Vision Model Weights** (one-time Hugging Face cache check)
-- [ ] **3. Wire the Sensor Node** (ESP32 Dev Board + DHT22 + MQ-2 + IR Flame + optional Battery Divider)
-- [ ] **4. Assemble & Connect the Vision Node** (ESP32-CAM + OV2640 ribbon + Programmer/Power)
-- [ ] **5. Install Arduino IDE, ESP32 Board Package & Libraries**
-- [ ] **6. Configure Wi-Fi & Laptop IP in Firmware + Open Firewall Port 8000**
-- [ ] **7. Flash Both Boards & Verify Serial Monitor Output**
-- [ ] **8. Start the Edge Gateway & Open the GIS Dashboard**
-- [ ] **9. Run Physical Burn-In, Calibration & Controlled Fire/Smoke Tests**
-- [ ] **10. Record Real-World Validation Evidence for Your FYP Thesis**
+- [ ] **3. Assemble ESP32-CAM & Wire All Sensors to It** (DHT22/11, MQ-2, IR Flame)
+- [ ] **4. Install Arduino IDE, ESP32 Board Package & Libraries**
+- [ ] **5. Configure Wi-Fi & Laptop IP in `combined-cam-sensor-node.ino` + Open Firewall Port 8000**
+- [ ] **6. Flash the ESP32-CAM & Verify Serial Monitor Output**
+- [ ] **7. Start the Edge Gateway & Open the GIS Dashboard**
+- [ ] **8. Run Physical Burn-In, Calibration & Controlled Fire/Smoke Tests**
+- [ ] **9. Record Real-World Validation Evidence for Your FYP Thesis**
 
 ---
 
@@ -60,76 +59,64 @@ Once this completes cleanly, the model is cached in your user profile (`~/.cache
 
 ---
 
-## Step 3: Hardware Wiring — Sensor Node (ESP32 Dev Module)
+## Step 3: Hardware Assembly & Wiring (Single ESP32-CAM + All Sensors)
 
-All pin numbers below **match the exact `#define` constants** in [sensor-node.ino](file:///c:/Users/snake/OneDrive/Desktop/FYP/apps/firmware/sensor-node/sensor-node.ino).
+Because you are connecting all sensors directly to your **AI-Thinker ESP32-CAM**, we use only the **safe free GPIOs** (`GPIO 13`, `GPIO 14`, `GPIO 15`) that do **not** conflict with the OV2640 camera, PSRAM, flash LED, or boot strapping. All pins below match [combined-cam-sensor-node.ino](file:///c:/Users/snake/OneDrive/Desktop/FYP/apps/firmware/combined-cam-sensor-node/combined-cam-sensor-node.ino).
 
 > [!CAUTION]
-> **Power & Voltage Safety**:
+> **Power & Pin Safety**:
 > - **Unplug USB power** before making or changing breadboard connections.
-> - **ESP32 GPIOs are 3.3V logic only** (not 5V tolerant).
-> - **MQ-2 heater requires 5V (`VIN`)**, so power its `VCC` from the ESP32 `VIN` (5V) pin, **not** `3.3V`. In heavy smoke, the MQ-2 `AOUT` pin can rise above `3.3V`—if you have resistors, place a voltage divider on `AOUT` (e.g., `1kΩ` between `AOUT` and `GPIO 34`, and `2kΩ` between `GPIO 34` and `GND`) to cap the ADC input safely at `3.3V`.
+> - **Do NOT insert a microSD card** into the ESP32-CAM (`GPIO 13, 14, 15` share the SD card slot pins).
+> - **Do NOT use `GPIO 12`, `GPIO 2`, `GPIO 0`, `GPIO 4`, or `GPIO 16`** for sensors (boot/flash/camera/PSRAM conflicts).
+> - **MQ-2 heater requires 5V (`5V` pin on ESP32-CAM)**, while ESP32 GPIOs are **3.3V max**. In heavy smoke, MQ-2 `AOUT` can rise above `3.3V`—if you have resistors, place a voltage divider on `AOUT` (`1kΩ` between `AOUT` and `GPIO 13`, and `2kΩ` between `GPIO 13` and `GND`).
 
-### Exact Pinout Table (`sensor-node.ino`)
+### 3.1 Seat the OV2640 Camera Ribbon Cable
+1. Gently flip up the tiny black locking tab on the ESP32-CAM's CSI connector.
+2. Slide the OV2640 ribbon cable in firmly with the **metallic contacts facing down toward the PCB** (blue stiffener facing up).
+3. Press the black locking tab back down to lock it.
+4. *(Optional)* Put a tiny piece of electrical tape on the back of the metal camera housing so it doesn't short against the SD card slot.
 
-| Component | Module Pin | Connect To (ESP32 Dev Board) | Firmware Constant | Notes |
+### 3.2 Exact Sensor Pinout Table (`combined-cam-sensor-node.ino`)
+
+| Component | Module Pin | Connect To (ESP32-CAM) | Firmware Constant | Notes |
 |---|---|---|---|---|
-| **DHT22** (or DHT11) | `VCC` (`+`) | `3.3V` | — | Use `3.3V` for safe logic levels |
-| **DHT22** (or DHT11) | `DATA` (`OUT`) | **`GPIO 4`** (`D4`) | `PIN_DHT` | 3-pin breakout modules already have a built-in pull-up resistor; if using a bare 4-pin sensor, add a `10kΩ` resistor between `VCC` and `DATA` |
-| **DHT22** (or DHT11) | `GND` (`-`) | `GND` | — | Common ground |
-| **MQ-2 Gas/Smoke** | `VCC` | **`VIN` (5V)** | — | Internal tin-dioxide ($SnO_2$) heater needs 5V |
-| **MQ-2 Gas/Smoke** | `AOUT` (`AO`) | **`GPIO 34`** (`D34`) | `PIN_MQ2_ANALOG` | ADC1 input-only pin (works reliably alongside Wi-Fi). Leave `DOUT` unconnected |
-| **MQ-2 Gas/Smoke** | `GND` | `GND` | — | Common ground |
-| **IR Flame Sensor** | `VCC` | `3.3V` | — | Powered at 3.3V so digital/analog outputs stay $\le 3.3\text{V}$ |
-| **IR Flame Sensor** | `DOUT` (`DO`) | **`GPIO 15`** (`D15`) | `PIN_FLAME_DIGITAL` | Active `LOW` when IR flame is detected |
-| **IR Flame Sensor** | `AOUT` (`AO`) | **`GPIO 35`** (`D35`) | `PIN_FLAME_ANALOG` | ADC1 input-only pin (`< 1500` triggers flame override) |
-| **IR Flame Sensor** | `GND` | `GND` | — | Common ground |
-| **Battery Monitor** *(Optional)* | Divider Midpoint | **`GPIO 32`** (`D32`) | `PIN_BATTERY_ADC` | **For LiFePO4 battery**: `Battery (+)` -> `100kΩ` -> `GPIO 32` -> `100kΩ` -> `GND`. **If testing on USB without a battery**: you can leave `GPIO 32` unconnected (battery % in UI will fluctuate due to floating ADC) or tie `GPIO 32` to `3.3V` through a `10kΩ` resistor so it reports a steady reading |
+| **DHT22** (or DHT11) | `VCC` (`+`) | **`3.3V`** | — | Safe 3.3V logic level |
+| **DHT22** (or DHT11) | `DATA` (`OUT`) | **`GPIO 14`** (`IO14`) | `PIN_DHT` | 3-pin breakout modules already have a pull-up resistor; bare 4-pin sensors need a `10kΩ` resistor between `3.3V` and `DATA` |
+| **DHT22** (or DHT11) | `GND` (`-`) | **`GND`** | — | Common ground |
+| **MQ-2 Gas/Smoke** | `VCC` | **`5V`** | — | Internal heater requires 5V (use `5V` pin, not `3.3V`). Leave `DOUT` unconnected |
+| **MQ-2 Gas/Smoke** | `AOUT` (`AO`) | **`GPIO 13`** (`IO13`) | `PIN_MQ2_ANALOG` | Firmware briefly pauses Wi-Fi each cycle to read ADC2 cleanly |
+| **MQ-2 Gas/Smoke** | `GND` | **`GND`** | — | Common ground |
+| **IR Flame Sensor** | `VCC` | **`3.3V`** | — | Powered at 3.3V so output stays $\le 3.3\text{V}$ |
+| **IR Flame Sensor** | `DOUT` (`DO`) | **`GPIO 15`** (`IO15`) | `PIN_FLAME_DIGITAL` | Active `LOW` when IR flame is detected. Leave `AOUT` unconnected |
+| **IR Flame Sensor** | `GND` | **`GND`** | — | Common ground |
 
-### Visual Wiring Summary
+### 3.3 Visual Wiring Summary
 
 ```
-                  ESP32 Dev Module (WROOM-32)
-                 +---------------------------+
-  DHT22 DATA --->| GPIO 4               VIN  |<--- MQ-2 VCC (5V)
-  Flame DOUT --->| GPIO 15              3.3V |---> DHT22 VCC, Flame VCC
-  MQ-2 AOUT  --->| GPIO 34 (ADC1)       GND  |<--- All Sensor GNDs (Common Ground)
-  Flame AOUT --->| GPIO 35 (ADC1)            |
-  Batt Div   --->| GPIO 32 (ADC1, optional)  |
-                 +---------------------------+
+                      AI-Thinker ESP32-CAM
+                 +----------------------------+
+  DHT22 DATA --->| GPIO 14               5V   |---> MQ-2 VCC (5V)
+  Flame DOUT --->| GPIO 15               3.3V |---> DHT22 VCC, Flame VCC
+  MQ-2 AOUT  --->| GPIO 13 (ADC2)        GND  |<--- All Sensor GNDs (Common Ground)
+                 +----------------------------+
 ```
 
 > [!TIP]
 > **Using a DHT11 instead of DHT22?**
-> If you bought a blue **DHT11** instead of a white **DHT22**, change line 38 of `apps/firmware/sensor-node/sensor-node.ino` from:
+> If you bought a blue **DHT11** instead of a white **DHT22**, change line 46 of `apps/firmware/combined-cam-sensor-node/combined-cam-sensor-node.ino` from:
 > `#define DHT_TYPE DHT22` to `#define DHT_TYPE DHT11`.
 
----
-
-## Step 4: Hardware Assembly & Flashing Setup — Vision Node (ESP32-CAM)
-
-1. **Seat the OV2640 Camera Ribbon Cable**:
-   - Gently flip up the tiny black locking tab on the ESP32-CAM's CSI connector.
-   - Slide the OV2640 ribbon cable in firmly with the **metallic contacts facing down toward the PCB** (blue stiffener facing up).
-   - Press the black locking tab back down to lock it.
-   - *(Optional)* Put a tiny piece of electrical tape on the back of the metal camera housing so it doesn't short against the SD card slot.
-
-2. **Connect for Flashing & Power**:
-   - **Option A — Using an ESP32-CAM-MB USB Shield (Recommended)**:
-     1. Snap the ESP32-CAM onto the USB shield (make sure pins align properly and the antenna end is not reversed).
-     2. Plug a data-capable Micro-USB cable into your PC.
-   - **Option B — Using an FTDI USB-to-TTL Adapter**:
-     1. Set the FTDI voltage jumper to **5V** (3.3V often causes brownout resets when Wi-Fi/camera turns on).
-     2. Wire the pins:
-        - FTDI `VCC (5V)` -> ESP32-CAM `5V`
-        - FTDI `GND` -> ESP32-CAM `GND`
-        - FTDI `TX` -> ESP32-CAM `U0R` (`GPIO 3`)
-        - FTDI `RX` -> ESP32-CAM `U0T` (`GPIO 1`)
-     3. **Enable Flashing Mode**: Connect a jumper wire between ESP32-CAM **`GPIO 0` and `GND`** before plugging into USB.
-     4. After uploading finishes, **remove the `GPIO 0` to `GND` jumper** and press the **RST** button on the bottom of the ESP32-CAM so it boots normally.
+### 3.4 Connect the USB Programmer / Connector
+- **If using an ESP32-CAM-MB USB Shield**:
+  1. Snap the ESP32-CAM onto the USB shield (or plug both into a breadboard if the shield covers the pins—use female-to-male jumpers if needed to reach `IO13`, `IO14`, `IO15`, `5V`, `3.3V`, `GND`).
+  2. Plug a data-capable Micro-USB cable into your PC.
+- **If using an FTDI USB-to-TTL Adapter**:
+  1. Set the FTDI voltage jumper to **5V**.
+  2. Wire: FTDI `VCC (5V)` -> `5V`, `GND` -> `GND`, `TX` -> `U0R (GPIO 3)`, `RX` -> `U0T (GPIO 1)`.
+  3. **Flashing Mode**: Connect **`GPIO 0` to `GND`** before plugging into USB. After upload completes, **remove `GPIO 0 -> GND`** and press **RST**.
 
 > [!WARNING]
-> **Avoid Brownout Resets**: If the Serial Monitor prints `Brownout detector was triggered`, your USB port or jumper wire is dropping voltage. Use a shorter, thicker USB cable, a powered USB hub, or a dedicated 5V 2A phone charger after flashing.
+> **Avoid Brownout Resets**: If the Serial Monitor prints `Brownout detector was triggered`, your USB port or jumper wire is dropping voltage (especially with the MQ-2 heater + Wi-Fi + camera). Use a short, thick USB cable or a powered 5V 2A USB hub/adapter.
 
 ---
 
@@ -159,7 +146,7 @@ All pin numbers below **match the exact `#define` constants** in [sensor-node.in
    - Look under your active **Wi-Fi** adapter for `IPv4 Address` (for example, `192.168.1.100` or `192.168.43.xxx` if using a mobile hotspot).
    - *Both your PC, the ESP32 Dev Board, and the ESP32-CAM must be on the exact same 2.4 GHz Wi-Fi network.* (ESP32 does **not** support 5 GHz Wi-Fi).
 
-2. **Edit [sensor-node.ino](file:///c:/Users/snake/OneDrive/Desktop/FYP/apps/firmware/sensor-node/sensor-node.ino) (lines 20–30)**:
+2. **Open [combined-cam-sensor-node.ino](file:///c:/Users/snake/OneDrive/Desktop/FYP/apps/firmware/combined-cam-sensor-node/combined-cam-sensor-node.ino) (lines 30–35)** and update your Wi-Fi and Gateway IP:
    ```cpp
    const char* WIFI_SSID     = "YOUR_2.4GHZ_WIFI_SSID";
    const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
@@ -167,39 +154,27 @@ All pin numbers below **match the exact `#define` constants** in [sensor-node.in
    const int   GATEWAY_PORT  = 8000;
    ```
 
-3. **Edit [cam-node.ino](file:///c:/Users/snake/OneDrive/Desktop/FYP/apps/firmware/cam-node/cam-node.ino) (lines 16–24)**:
-   ```cpp
-   const char* WIFI_SSID     = "YOUR_2.4GHZ_WIFI_SSID";
-   const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
-   const char* GATEWAY_HOST  = "YOUR_LAPTOP_IPV4"; // e.g. "192.168.1.100"
-   const int   GATEWAY_PORT  = 8000;
-   ```
-
-4. **Allow Port 8000 in Windows Firewall**:
+3. **Allow Port 8000 in Windows Firewall**:
    - When you first start `uvicorn --host 0.0.0.0 --port 8000`, Windows Defender Firewall may pop up—click **Allow access** (check both Private and Public if using a hotspot).
-   - Or run this in an **Administrator PowerShell** so ESP32 boards aren't blocked:
+   - Or run this in an **Administrator PowerShell** so the ESP32-CAM isn't blocked:
      ```powershell
      New-NetFirewallRule -DisplayName "FYP Edge Gateway 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow
      ```
 
 ---
 
-## Step 7: Flash Both Boards
+## Step 7: Flash the ESP32-CAM
 
-1. **Flash Sensor Node (`sensor-node.ino`)**:
-   - Connect ESP32 Dev Board via USB.
-   - Select **Board**: `ESP32 Dev Module`.
-   - Select the correct **COM Port**.
-   - Click **Upload** (if it sticks on `Connecting........`, hold the **`BOOT`** button on the ESP32 until uploading starts).
-   - Open **Serial Monitor** at **`115200` baud** to verify Wi-Fi connection.
-
-2. **Flash Vision Node (`cam-node.ino`)**:
-   - Connect ESP32-CAM (with `GPIO 0 -> GND` if using FTDI, or via ESP32-CAM-MB shield).
-   - Select **Board**: `AI Thinker ESP32-CAM`.
-   - Set **Partition Scheme**: `Huge APP (3MB No OTA/1MB SPIFFS)` (if available).
-   - Select the **COM Port** and click **Upload**.
-   - *(FTDI users)* Disconnect `GPIO 0` from `GND` and press **RST**.
-   - Open **Serial Monitor** at **`115200` baud** and verify `[Camera] Initialized successfully.` and Wi-Fi connection.
+1. Open [combined-cam-sensor-node.ino](file:///c:/Users/snake/OneDrive/Desktop/FYP/apps/firmware/combined-cam-sensor-node/combined-cam-sensor-node.ino) in Arduino IDE.
+2. Select **Board**: `AI Thinker ESP32-CAM`.
+3. Set **Partition Scheme**: `Huge APP (3MB No OTA/1MB SPIFFS)` (if available).
+4. Select the **COM Port** and click **Upload**.
+   - *(If using an ESP32-CAM-MB shield and it sticks on `Connecting........`, hold the `IO0` button on the shield, tap `RST`, then release `IO0`.)*
+5. *(FTDI users)* Disconnect `GPIO 0` from `GND` and press **RST**.
+6. Open **Serial Monitor** at **`115200` baud** and verify:
+   - `[Camera] OV2640 initialized successfully.`
+   - `[WiFi] Connected! IP: ...`
+   - `[Readings] Temp: ... | RH: ... | MQ2 Raw: ... | Flame: ...`
 
 ---
 
@@ -211,9 +186,9 @@ All pin numbers below **match the exact `#define` constants** in [sensor-node.in
    ```
 2. Open your browser to:
    - **`http://localhost:8000/`** (or **`http://localhost:8000/dashboard`**)
-3. Watch the Serial Monitors on both ESP32 boards:
-   - Sensor node should print `[HTTP] POST 200 OK` every 5 seconds.
-   - ESP32-CAM should print `[HTTP] POST frame 200 OK` every 10 seconds.
+3. Watch the Serial Monitor on the ESP32-CAM every 10 seconds:
+   - `[Sensor HTTP] POST 200 OK`
+   - `[Camera HTTP] POST 200 OK`
 4. On the dashboard, confirm:
    - Live temperature, humidity, and gas/smoke values update.
    - The ESP32-CAM thumbnail updates with real camera frames.

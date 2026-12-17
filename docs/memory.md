@@ -199,6 +199,18 @@
 
 ---
 
+### Combined Single-Board ESP32-CAM + Sensor Firmware & Human Tasks Update
+- **Task**: Create a single combined `.ino` firmware (`apps/firmware/combined-cam-sensor-node/combined-cam-sensor-node.ino`) running OV2640 camera + DHT22/11 + MQ-2 + IR Flame on one AI-Thinker ESP32-CAM board, and update `docs/humantasks.md` accordingly.
+- **Why**: User purchased only the ESP32-CAM module + connector and all sensors (without a separate ESP32 Dev Board).
+- **What was done**:
+  - Built [combined-cam-sensor-node.ino](file:///c:/Users/snake/OneDrive/Desktop/FYP/apps/firmware/combined-cam-sensor-node/combined-cam-sensor-node.ino) and [platformio.ini](file:///c:/Users/snake/OneDrive/Desktop/FYP/apps/firmware/combined-cam-sensor-node/platformio.ini) using non-conflicting free GPIOs (`GPIO 14` DHT, `GPIO 15` Flame DOUT, `GPIO 13` MQ-2 AOUT) and brief Wi-Fi pause (`WIFI_OFF`) during ADC2 sampling so `analogRead()` works reliably alongside Wi-Fi + Camera.
+  - Updated [humantasks.md](file:///c:/Users/snake/OneDrive/Desktop/FYP/docs/humantasks.md) with single-board wiring, safety warnings, and flashing steps.
+- **Status / Verification**:
+  - [x] Verified GPIO mapping against AI-Thinker ESP32-CAM camera/PSRAM/strapping pin constraints and Edge Gateway `SensorTelemetryPayload` schema.
+  - [x] Working: Ready to flash in Arduino IDE / PlatformIO.
+
+---
+
 
 
 
