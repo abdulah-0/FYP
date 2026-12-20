@@ -1,0 +1,60 @@
+\chapter{Literature Review}\label{ch:lit}
+
+\section{Related Work and Existing Solutions}\label{sec:related}
+Research in automated wildfire detection spans three major domains: wireless sensor networks, optical \ac{CV}, and satellite remote sensing.
+
+\textbf{Wireless Sensor Networks (WSNs):} Early \ac{IoT} deployments measure ambient temperature, \ac{RH}, and combustible gases (CO, LPG, smoke) using microcontrollers and threshold rules \cite{alkhatib2014review,chowdary2018iot}. While low-cost and capable of detecting smoldering fires beneath tree canopies, static threshold systems suffer high \ac{FAR} during diurnal temperature peaks or high-humidity fog. Incorporating \ac{ML} classifiers such as \ac{RF} \cite{breiman2001random} on historical fire datasets \cite{abid2019algerian} improves multi-class separation, yet ground sensors alone remain blind to visual flame confirmation.
+
+\textbf{Optical Computer Vision:} Deep learning models—including CNNs and Vision Transformers such as SigLIP2 \cite{tschannen2025siglip2}—achieve strong accuracy in classifying flame and smoke plumes from RGB camera frames \cite{barmpoutis2020review,prithiv2025forestfire}. However, camera-only architectures experience false positives from sun glare or bright clouds and lose smoke visibility completely at night.
+
+\textbf{Satellite Remote Sensing and Weather Indices:} Multispectral missions such as ESA Sentinel-2 \cite{drusch2012sentinel2} processed via \ac{GEE} \cite{gorelick2017google} enable high-resolution \ac{NDVI} mapping \cite{tucker1979red} to quantify dry biomass and deforestation vulnerability. Similarly, meteorological frameworks such as the Canadian \ac{FWI} \cite{vanwagner1987fwi} model fire spread potential from temperature, humidity, wind, and rain. Nevertheless, satellite revisit latency prevents real-time ignition alerting.
+
+\begin{table}[htbp]
+\centering
+\caption{Comparison of existing forest fire detection solutions.}\label{tab:existing}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Solution / Ref.} & \textbf{Approach} & \textbf{Merits} & \textbf{Limitations}\\
+\midrule
+WSN Threshold Nodes \cite{chowdary2018iot} & Temperature, humidity, and gas thresholds on \ac{MCU} & Low cost, fast sub-canopy sensing & High false-alarm rate during heatwaves; no visual verification\\
+Optical Deep Learning \cite{barmpoutis2020review,prithiv2025forestfire} & RGB camera with CNN/ViT smoke \& flame classification & Wide field of view, visual confirmation & Fails in nighttime darkness; triggered by solar glare\\
+Satellite \ac{NDVI} / Thermal \cite{drusch2012sentinel2,gorelick2017google} & Sentinel-2 multispectral imagery via \ac{GEE} & Landscape-wide fuel \& deforestation mapping & Multi-day revisit latency; blocked by cloud cover\\
+\textbf{Proposed System} & \textbf{4-modality adaptive fusion (IoT + SigLIP2 + FWI + NDVI)} & \textbf{98.0\,\% accuracy, 100\,\% recall, 3.08\,\% FAR, real-time} & \textbf{Requires local Wi-Fi link to Raspberry Pi gateway}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{System Analysis}\label{sec:analysis}
+\subsection{Stakeholders and Use Cases}
+Primary stakeholders include forest rangers and emergency dispatchers (receiving Telegram alerts and viewing live \ac{GIS} threat perimeters), environmental researchers (analyzing SQLite telemetry and \ac{NDVI} fuel maps), and system administrators (configuring fusion weights and gateway tunnels). Key use cases are continuous telemetry ingestion, real-time multi-modal risk scoring, emergency alert dispatch, and historical incident review.
+
+\subsection{Requirements}\label{sec:requirements}
+In accordance with IEEE~830 \cite{ieee830}, Table~\ref{tab:requirements} defines measurable functional and non-functional requirements traced to design decisions in Chapter~\ref{ch:design} and compliance tests in Chapter~\ref{ch:impl}.
+
+\begin{table}[htbp]
+\centering
+\caption{System requirements and measurable performance targets.}\label{tab:requirements}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}Xl>{\raggedright\arraybackslash}p{2.6cm}@{}}
+\toprule
+\textbf{ID} & \textbf{Requirement} & \textbf{Target} & \textbf{Verification}\\
+\midrule
+FR-01  & Acquire sensor telemetry and $640\times480$ JPEG frames on ESP32-CAM & Every 10\,s & Hardware Test\\
+FR-02  & Classify sensor telemetry into 4 risk tiers using \ac{ML} & $\ge 88\,\%$ accuracy & Unit Test\\
+FR-03  & Compute \ac{NDVI} deforestation risk for node GPS coordinates & $< 5\,\text{ms}$ lookup & Unit Test\\
+FR-04  & Fuse 4 modalities with nighttime \& rain adaptation & $\ge 95\,\%$ accuracy & Benchmark\\
+FR-05  & Dispatch rate-limited emergency alerts (Console/Telegram) & Tier $\ge 2$ & Integration Test\\
+NFR-01 & End-to-end gateway scoring cycle latency (excl.\ cold CV) & $\le 100\,\text{ms}$ & Benchmark\\
+NFR-02 & False Alarm Rate (\ac{FAR}) across edge-case scenarios & $\le 5\,\%$ & Benchmark\\
+NFR-03 & Field node hardware prototype cost (\ac{BOM}) & $\le \text{PKR } 25,000$ & Inspection\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Constraints and Applicable Standards}
+Hardware interfaces must respect the 3.3\,V logic ceiling of ESP32 \ac{GPIO} pins \cite{espressif2024esp32} while supplying 5\,V to the MQ-2 heater \cite{hanwei2014mq2}. Wireless communication operates in the unlicensed 2.4\,GHz ISM band under IEEE~802.11 \cite{ieee80211}. Software architecture adheres to \ac{REST} over \ac{HTTP}, WebSockets, and browser \ac{CORS} policies for remote Vercel dashboard access.
+
+\section{Hardware and Software Features Review}\label{sec:features}
+The \textbf{\ac{AI}-Thinker ESP32-CAM} integrates an Xtensa dual-core 32-bit \ac{MCU}, 2.4\,GHz Wi-Fi, 4\,MB \ac{PSRAM}, and an \textbf{OV2640} 2\,MP camera \cite{espressif2024esp32,omnivision2006ov2640}. By using free SD-slot \ac{GPIO}s (`GPIO 13, 14, 15`), all three environmental sensors---**DHT22** \cite{aosong2015dht22}, **MQ-2** \cite{hanwei2014mq2}, and **IR Flame module**---connect directly to the ESP32-CAM without a second microcontroller. The **Raspberry Pi~4 Model~B** (quad-core ARM Cortex-A72, 64-bit OS) \cite{raspberrypi2019pi4} hosts the FastAPI gateway \cite{fastapi2025}, \texttt{scikit-learn} \ac{RF} model, Hugging Face SigLIP2 \ac{CV} model, SQLite database, and Cloudflare Tunnel for secure HTTPS/\ac{WSS} streaming to the Vercel-hosted Leaflet \ac{GIS} dashboard \cite{leaflet2025}.
+
+\section{Summary and Research Gap}\label{sec:gap}
+Existing literature treats ground \ac{IoT} sensing, optical \ac{CV}, weather indices, and satellite \ac{NDVI} in isolation. Few low-cost systems combine all four modalities on edge hardware with dynamic diurnal/weather reweighting. This project bridges that gap by deploying a unified single-board ESP32-CAM field node paired with an adaptive multi-modal edge gateway and real-time \ac{GIS} dashboard.

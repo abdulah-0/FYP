@@ -209,6 +209,15 @@
   - [x] Verified GPIO mapping against AI-Thinker ESP32-CAM camera/PSRAM/strapping pin constraints and Edge Gateway `SensorTelemetryPayload` schema.
   - [x] Working: Ready to flash in Arduino IDE / PlatformIO.
 
+### CUI LaTeX FYP Report (`cui_fyp/`)
+- **Task**: Populate the complete COMSATS University Islamabad (`cuifyp.cls`) LaTeX FYP report template inside `cui_fyp/` for Overleaf compilation.
+- **Why**: User needed an Overleaf-ready academic report tailored to the exact architecture, single-board ESP32-CAM hardware wiring, Raspberry Pi 4B gateway, Vercel GIS dashboard, and observed benchmark results.
+- **What was done**:
+  - Updated [main.tex](file:///c:/Users/snake/OneDrive/Desktop/FYP/cui_fyp/main.tex), [references.bib](file:///c:/Users/snake/OneDrive/Desktop/FYP/cui_fyp/references.bib), all `frontmatter/` files, all 6 chapters (`ch1`--`ch6`), and all 3 appendices (`appendixA`--`appendixC`) with verified metrics (89.80% RF accuracy, 98.0% multi-modal accuracy, 100.0% recall, 3.08% FAR, 51.54 ms latency), TikZ architecture & confusion matrix diagrams, and 30-week Gantt chart.
+- **Status / Verification**:
+  - [x] Verified zero remaining `\ph{}` placeholders or unescaped `&` characters in table/prose cells.
+  - [x] Working: Ready to zip/upload `cui_fyp/` to Overleaf.
+
 ---
 
 

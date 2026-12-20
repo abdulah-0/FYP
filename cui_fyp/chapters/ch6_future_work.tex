@@ -1,0 +1,18 @@
+\chapter{Future Work}\label{ch:future}
+
+\section{Short-Term Improvements}
+\begin{itemize}
+  \item \textbf{Model Quantization:} Export the SigLIP2 vision classifier (or a fine-tuned MobileNetV3) to INT8 ONNX Runtime or OpenVINO to reduce ARM CPU inference latency on the Raspberry Pi~4B below 150\,ms and cut memory usage.
+  \item \textbf{Automated \ac{GEE} Refresh:} Schedule a weekly cron job on the gateway to refresh Sentinel-2 \ac{NDVI} tiles automatically via the \ac{GEE} Python \ac{API}.
+  \item \textbf{Static Custom Domain Tunnel:} Replace temporary \texttt{trycloudflare.com} URLs with a named Cloudflare Tunnel bound to a permanent subdomain.
+\end{itemize}
+
+\section{Long-Term Extensions}
+\begin{itemize}
+  \item \textbf{LoRaWAN Multi-Node Mesh:} Replace short-range 2.4\,GHz Wi-Fi with SX1278 LoRa transceivers to link dozens of solar-powered sensor nodes across multi-kilometer forest ridges back to a single Raspberry Pi gateway.
+  \item \textbf{Thermal \ac{IR} Fusion:} Add low-resolution thermal array sensors (e.g., MLX90640) for smoke-penetrating hotspot confirmation.
+  \item \textbf{Autonomous Drone Dispatch:} Trigger GPS waypoint dispatch to aerial drones upon \texttt{Fire Detected} events for rapid visual verification.
+\end{itemize}
+
+\section{Deployment and Commercialization Potential}
+Transitioning the prototype to commercial forestry deployment requires IP65 weatherproof enclosures, a 6\,V/12\,V solar panel with a LiFePO4 battery and charge controller, and integration with municipal emergency dispatch centers (e.g., CDA / Capital Emergency Services for Margalla Hills).

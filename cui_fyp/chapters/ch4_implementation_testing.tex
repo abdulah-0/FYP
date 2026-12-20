@@ -1,0 +1,143 @@
+\chapter{Hardware Implementation, Testing and Results}\label{ch:impl}
+
+\section{Hardware Implementation}\label{sec:hwimpl}
+The field node prototype was assembled on a single \ac{AI}-Thinker ESP32-CAM module paired with an OV2640 2\,MP camera, DHT22 temperature/humidity sensor, MQ-2 combustible gas/smoke module, and an \ac{IR} flame sensor (760--1100\,nm). Table~\ref{tab:wiring} summarizes the hardware pin connections matching \texttt{combined-cam-sensor-node.ino}.
+
+\begin{table}[htbp]
+\centering
+\caption{Single-board ESP32-CAM sensor wiring mapping.}\label{tab:wiring}
+\begin{tabularx}{\textwidth}{@{}llllX@{}}
+\toprule
+\textbf{Sensor} & \textbf{Sensor Pin} & \textbf{ESP32-CAM Pin} & \textbf{Power} & \textbf{Interface / Notes}\\
+\midrule
+DHT22 & \texttt{DATA} & \texttt{GPIO 14} & 3.3\,V & Digital 1-wire protocol\\
+IR Flame & \texttt{DOUT} & \texttt{GPIO 15} & 3.3\,V & Active \texttt{LOW} digital trigger\\
+MQ-2 & \texttt{AOUT} & \texttt{GPIO 13} & 5.0\,V & ADC2\_CH4; sampled during 30\,ms Wi-Fi pause\\
+OV2640 & CSI Ribbon & Dedicated CSI & 3.3\,V & $640\times480$ JPEG via \ac{PSRAM}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+During hardware bring-up, two critical constraints were resolved: (1) supplying 5\,V via a stable USB power source to avoid ESP32-CAM brownout resets when the MQ-2 heater and Wi-Fi transmit simultaneously, and (2) disconnecting sensors from boot-strapping pins during serial flashing via the ESP32-CAM-MB USB programmer.
+
+\section{Software and Firmware Implementation}\label{sec:swimpl}
+The combined firmware (\texttt{apps/firmware/combined-cam-sensor-node/combined-cam-sensor-node.ino}) executes a 10\,s acquisition-and-upload cycle. Listing~\ref{lst:adc2} shows the ADC2 Wi-Fi pause helper that enables reliable MQ-2 analog sampling alongside Wi-Fi and camera streaming.
+
+\begin{lstlisting}[language=C,caption={MQ-2 ADC2 sampling with brief Wi-Fi pause in combined-cam-sensor-node.ino.},label=lst:adc2]
+int readMQ2RawWithWiFiPause() {
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  delay(30);
+  long sum = 0;
+  for (int i = 0; i < 5; i++) {
+    sum += analogRead(PIN_MQ2_ANALOG);
+    delay(5);
+  }
+  return (int)(sum / 5);
+}
+\end{lstlisting}
+
+On the Raspberry Pi~4B edge gateway, \texttt{apps/edge-gateway/ingest/server.py} exposes FastAPI \ac{REST} endpoints (\texttt{/api/v1/telemetry/sensor}, \texttt{/api/v1/telemetry/camera/frame}, \texttt{/api/v1/fusion/score}) and a WebSocket stream (\texttt{/ws/telemetry}). Live data is persisted to SQLite (\texttt{data/telemetry.db}), critical alerts are dispatched by \texttt{AlertDispatcher} with a 60\,s cooldown, and a Cloudflare Tunnel securely exposes the gateway to the Vercel-hosted Leaflet \ac{GIS} dashboard.
+
+\section{Experimental Setup and Test Methodology}\label{sec:setup}
+Validation was conducted in two stages: (1) automated Python unit and integration test suites across all five monorepo packages (23 tests total), and (2) a 100-scenario multi-modal benchmark (\texttt{scripts/benchmark\_system.py}) with 50-iteration latency profiling across environmental edge cases (30 safe baselines, 15 summer heatwaves, 10 solar lens glare cases, 10 heavy rain/fog cases, 15 nighttime smoldering fires, and 20 active wildfires).
+
+\section{Test Plan and Test Cases}\label{sec:tests}
+\begin{table}[htbp]
+\centering
+\caption{System unit, integration, and benchmark test cases.}\label{tab:testcases}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}Xl@{}}
+\toprule
+\textbf{Test ID} & \textbf{Procedure} & \textbf{Expected result} & \textbf{Status}\\
+\midrule
+TC-01 & Sensor \ac{ML} classifier unit suite (4 tests) & $\ge 88\,\%$ accuracy, valid $[0,1]$ score & Pass\\
+TC-02 & SigLIP2 vision wrapper \& gateway cache suite (4 tests) & PIL/bytes/array support \& cache hit & Pass\\
+TC-03 & Sentinel-2 \ac{NDVI} math \& 390-cell lookup suite (4 tests) & Exact \ac{NDVI} \& sub-km match & Pass\\
+TC-04 & Edge gateway FastAPI ingest \& SQLite suite (5 tests) & \texttt{200 OK}, $\Delta T/\Delta\text{RH}$ \& alert log & Pass\\
+TC-05 & Weather \ac{FWI} \& adaptive fusion suite (6 tests) & Exact weights, tier map \& flame override & Pass\\
+TC-06 & 100-scenario multi-modal validation benchmark & Accuracy $\ge 95\,\%$, \ac{FAR} $\le 5\,\%$ & Pass\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Results and Analysis}\label{sec:results}
+\textbf{Sensor Classifier Evaluation:} On the 49-sample held-out test split of the Algerian Forest Fires dataset, Random Forest achieved **89.80\,\% accuracy** and **0.8982 macro F1-score** (outperforming Gradient Boosting at 87.76\,\% accuracy and 0.8789 F1), with **100\,\% precision** and **0.97 F1-score** on the \texttt{Fire Detected} class.
+
+\textbf{Multi-Modal vs.\ Single-Modality Comparison:} Table~\ref{tab:benchmark} compares the proposed adaptive fusion system against standalone sensor and vision baselines across all 100 benchmark scenarios.
+
+\begin{table}[htbp]
+\centering
+\caption{Multi-modal fusion versus single-modality baselines (100 scenarios).}\label{tab:benchmark}
+\begin{tabularx}{\textwidth}{@{}lccc@{}}
+\toprule
+\textbf{Metric} & \textbf{Multi-Modal Fusion} & \textbf{Sensor Alone} & \textbf{Vision Alone}\\
+\midrule
+Overall Accuracy & \textbf{98.0\,\%} & 35.0\,\% & 75.0\,\%\\
+Precision & \textbf{94.59\,\%} & 35.0\,\% & 66.67\,\%\\
+Recall / Sensitivity & \textbf{100.0\,\%} & 100.0\,\% & 57.14\,\%\\
+Specificity & \textbf{96.92\,\%} & 0.0\,\% & 84.62\,\%\\
+F1-Score & \textbf{0.9722} & 0.5185 & 0.6154\\
+False Alarm Rate (\ac{FAR}) & \textbf{3.08\,\%} & 100.0\,\% & 15.38\,\%\\
+Confusion Counts (TP / TN / FP / FN) & \textbf{35 / 63 / 2 / 0} & 35 / 0 / 65 / 0 & 20 / 55 / 10 / 15\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.95]
+  \node[font=\small\bfseries] at (2.2, 2.55) {Actual Fire};
+  \node[font=\small\bfseries] at (6.2, 2.55) {Actual Normal};
+  \node[font=\small\bfseries,rotate=90] at (-0.6, 1.55) {Pred.\ Fire};
+  \node[font=\small\bfseries,rotate=90] at (-0.6, 0.45) {Pred.\ Normal};
+  \draw[fill=green!18,thick] (0.2,1.1) rectangle (4.2,2.1) node[pos=.5,align=center]{\textbf{TP = 35}\\(100\,\% Recall)};
+  \draw[fill=orange!15,thick] (4.2,1.1) rectangle (8.2,2.1) node[pos=.5,align=center]{\textbf{FP = 2}\\(3.08\,\% FAR)};
+  \draw[fill=red!10,thick] (0.2,0.1) rectangle (4.2,1.1) node[pos=.5,align=center]{\textbf{FN = 0}\\(Zero Missed Fires)};
+  \draw[fill=green!12,thick] (4.2,0.1) rectangle (8.2,1.1) node[pos=.5,align=center]{\textbf{TN = 63}\\(96.92\,\% Specificity)};
+\end{tikzpicture}
+\caption{Confusion matrix of the proposed adaptive multi-modal fusion engine across 100 scenarios.}\label{fig:confmatrix}
+\end{figure}
+
+As shown in Figure~\ref{fig:confmatrix}, the fusion engine achieved **zero missed fires (FN = 0)** while rejecting all 10 solar glare false alarms and all 10 rain-fog scenarios. Vision-alone failed 15 nighttime fires ($\text{FN}=15$) and triggered 10 glare false alarms ($\text{FAR}=15.38\,\%$), whereas sensor-alone over-triggered during heatwaves and rain mist.
+
+\textbf{Edge Execution Latency:} Across 50 consecutive iterations (Table~\ref{tab:latency}), the full gateway pipeline cycle averaged **51.54\,ms** (median 47.54\,ms), well within the 100\,ms target.
+
+\begin{table}[htbp]
+\centering
+\caption{Subsystem execution latency benchmark (50 iterations).}\label{tab:latency}
+\begin{tabularx}{\textwidth}{@{}lcccc@{}}
+\toprule
+\textbf{Subsystem Component} & \textbf{Mean (ms)} & \textbf{Median (ms)} & \textbf{P95 (ms)} & \textbf{Max (ms)}\\
+\midrule
+Sensor \ac{ML} Classifier (\ac{RF}) & 50.644 & 46.961 & 73.706 & 118.851\\
+Deforestation Spatial Lookup & 0.161 & 0.143 & 0.278 & 0.314\\
+Weather Risk Computation & 0.007 & 0.006 & 0.011 & 0.034\\
+Multi-Modal Fusion Engine & 0.023 & 0.021 & 0.038 & 0.043\\
+Gateway Frame Cache Access & 0.395 & 0.395 & 0.615 & 0.640\\
+\textbf{Full Gateway Pipeline Cycle} & \textbf{51.539} & \textbf{47.541} & \textbf{76.777} & \textbf{133.901}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Performance Against Requirements}\label{sec:compliance}
+\begin{table}[htbp]
+\centering
+\caption{Measured performance versus system requirements.}\label{tab:compliance}
+\begin{tabularx}{\textwidth}{@{}ll>{\raggedright\arraybackslash}Xl@{}}
+\toprule
+\textbf{Req.\ ID} & \textbf{Target} & \textbf{Measured} & \textbf{Met?}\\
+\midrule
+FR-01  & 10\,s cycle & 10\,s sensor + JPEG POST cycle & Yes\\
+FR-02  & $\ge 88\,\%$ & 89.80\,\% test accuracy (0.8982 F1) & Yes\\
+FR-03  & $< 5\,\text{ms}$ & 0.161\,ms mean spatial lookup & Yes\\
+FR-04  & $\ge 95\,\%$ & 98.0\,\% accuracy, 100\,\% recall & Yes\\
+FR-05  & Tier $\ge 2$ & Cooldown-limited Telegram \& webhook dispatch & Yes\\
+NFR-01 & $\le 100\,\text{ms}$ & 51.539\,ms mean pipeline cycle & Yes\\
+NFR-02 & $\le 5\,\%$ \ac{FAR} & 3.08\,\% \ac{FAR} & Yes\\
+NFR-03 & $\le \text{PKR } 25,000$ & Single ESP32-CAM + sensors + Pi~4B within budget & Yes\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Chapter Summary}
+All 23 unit and integration tests passed alongside the 100-scenario validation benchmark, confirming that adaptive multi-modal fusion substantially outperforms standalone sensor and vision systems in both accuracy and false-alarm rejection.

@@ -1,0 +1,30 @@
+\chapter{Design Artifacts and Source Code}\label{app:code}
+
+\section{Hardware Pinout and Repository Reference}
+The complete monorepo source code, trained model scripts, firmware, and validation benchmarks are hosted on GitHub at:
+\begin{center}
+\texttt{https://github.com/abdulah-0/FYP.git}
+\end{center}
+Key directories:
+\begin{itemize}
+  \item \texttt{apps/firmware/combined-cam-sensor-node/}: Single-board ESP32-CAM + sensor firmware.
+  \item \texttt{apps/edge-gateway/}: FastAPI ingest, SQLite persistence, weather service, and Telegram alerts.
+  \item \texttt{apps/dashboard/}: Leaflet \ac{GIS} frontend deployed on Vercel.
+  \item \texttt{packages/}: \texttt{ml-classifier}, \texttt{cv-inference}, \texttt{deforestation}, and \texttt{fusion-engine}.
+  \item \texttt{scripts/benchmark\_system.py}: 100-scenario validation suite.
+\end{itemize}
+
+\section{Key Fusion Engine Excerpt}
+\begin{lstlisting}[language=Python,caption={Adaptive weighted fusion computation in packages/fusion-engine/fusion.py.},label=lst:fusion]
+weights, mode_name = self.resolve_effective_weights(
+    hour=hour, rain_mm=rain_mm, enable_adaptation=enable_adaptation
+)
+raw_score = (
+    (weights["sensor"] * s_sensor)
+    + (weights["vision"] * s_vision)
+    + (weights["weather"] * s_weather)
+    + (weights["deforestation"] * s_deforest)
+)
+if flame_override or vision_flame_confidence >= 0.90:
+    raw_score = max(raw_score, 0.92)
+\end{lstlisting}
