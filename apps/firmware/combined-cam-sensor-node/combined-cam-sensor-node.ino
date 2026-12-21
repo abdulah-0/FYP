@@ -26,11 +26,11 @@
 #include <DHT.h>
 
 // ================= USER CONFIGURATION =================
-const char* WIFI_SSID     = "YOUR_WIFI_SSID";      // Must be 2.4 GHz Wi-Fi
-const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
+const char* WIFI_SSID     = "abdullah khalid";      // Must be 2.4 GHz Wi-Fi
+const char* WIFI_PASSWORD = "ak19112004";
 
 // Edge Gateway IP (your Laptop / Raspberry Pi IPv4 address)
-const char* GATEWAY_HOST  = "192.168.1.100";
+const char* GATEWAY_HOST  = "192.168.137.1";
 const int   GATEWAY_PORT  = 8000;
 const char* SENSOR_PATH   = "/api/v1/telemetry/sensor";
 const char* CAMERA_PATH   = "/api/v1/telemetry/camera/frame";
@@ -45,7 +45,7 @@ const unsigned long CYCLE_INTERVAL_MS = 10000; // 10 seconds
 
 // Sensor Pin Definitions (Free non-camera, non-strapping-conflict GPIOs)
 #define PIN_DHT           14
-#define DHT_TYPE          DHT22   // Change to DHT11 if you have the blue DHT11 module
+#define DHT_TYPE DHT11  // Change to DHT11 if you have the blue DHT11 module
 #define PIN_FLAME_DIGITAL 15
 #define PIN_MQ2_ANALOG    13      // ADC2_CH4 (sampled during brief Wi-Fi pause)
 
@@ -103,10 +103,15 @@ bool initCamera() {
     config.frame_size   = FRAMESIZE_VGA;  // 640x480 resolution
     config.jpeg_quality = 12;             // 10-63 (lower = higher quality)
     config.fb_count     = 2;
+    config.fb_location  = CAMERA_FB_IN_PSRAM;
+    config.grab_mode    = CAMERA_GRAB_LATEST;
   } else {
-    config.frame_size   = FRAMESIZE_SVGA;
+    Serial.println("[Camera] PSRAM not detected; using DRAM QVGA (320x240) fallback.");
+    config.frame_size   = FRAMESIZE_QVGA; // 320x240 fits in internal DRAM
     config.jpeg_quality = 14;
     config.fb_count     = 1;
+    config.fb_location  = CAMERA_FB_IN_DRAM;
+    config.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
   }
 
   esp_err_t err = esp_camera_init(&config);
