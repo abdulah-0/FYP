@@ -52,6 +52,9 @@ data/processed/*
 **/model/*.h5
 **/model/*.tflite
 **/model/*.onnx
+!packages/ml-classifier/model/sensor_classifier.onnx
+!packages/cv-inference/model/vision_fire_int8.onnx
+!packages/cv-inference/model/vision_config.json
 **/model/*.pt
 **/model/*.bin
 **/model/*.safetensors

@@ -1,0 +1,10 @@
+# Lightweight Raspberry Pi 4B (1GB RAM) Edge Gateway Requirements
+# Runs full AI inference via ONNX Runtime without PyTorch, Transformers, or scikit-learn (~90 MB total)
+fastapi>=0.100.0
+uvicorn[standard]>=0.22.0
+pydantic>=2.0.0
+requests>=2.31.0
+pillow>=9.0.0
+numpy>=1.24.0
+python-dotenv>=1.0.0
+onnxruntime>=1.16.0

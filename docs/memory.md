@@ -218,6 +218,18 @@
   - [x] Verified zero remaining `\ph{}` placeholders or unescaped `&` characters in table/prose cells.
   - [x] Working: Ready to zip/upload `cui_fyp/` to Overleaf.
 
+### ONNX Model Quantization & Lightweight Raspberry Pi 4B (1GB) Support
+- **Task**: Convert both the Random Forest sensor classifier and SigLIP2 vision model to lightweight ONNX format (`sensor_classifier.onnx` and INT8-quantized `vision_fire_int8.onnx`), update inference wrappers to run on pure `onnxruntime` without PyTorch/Transformers/scikit-learn, and add `requirements-pi.txt`.
+- **Why**: User's Raspberry Pi 4B has 1GB RAM and limited SD/tmpfs storage, causing `pip install` of PyTorch/Transformers (~2.5 GB) to run out of space.
+- **What was done**:
+  - Created [export_onnx_models.py](file:///c:/Users/snake/OneDrive/Desktop/FYP/scripts/export_onnx_models.py) exporting `packages/ml-classifier/model/sensor_classifier.onnx` (403.7 KB, max diff `0.000001`) and `packages/cv-inference/model/vision_fire_int8.onnx` (82.5 MB, INT8 dynamic quantization) + `vision_config.json`.
+  - Updated [predict.py](file:///c:/Users/snake/OneDrive/Desktop/FYP/packages/ml-classifier/predict.py) and [infer.py](file:///c:/Users/snake/OneDrive/Desktop/FYP/packages/cv-inference/infer.py) to load ONNX Runtime first (with joblib/PyTorch/heuristic fallbacks).
+  - Created [requirements-pi.txt](file:///c:/Users/snake/OneDrive/Desktop/FYP/requirements-pi.txt) containing only lightweight runtime dependencies (`fastapi`, `uvicorn[standard]`, `pydantic`, `requests`, `pillow`, `numpy`, `python-dotenv`, `onnxruntime`).
+  - Updated `.gitignore` to track the quantized ONNX models so `git pull` on the Pi receives them directly.
+- **Status / Verification**:
+  - [x] `test_classifier.py` (4/4), `test_vision.py` (4/4 in 1.2s), `test_fusion.py` (6/6), and `test_gateway_ingest.py` (5/5 in 0.81s) all passed using the ONNX backend.
+  - [x] Working: Yes.
+
 ---
 
 
