@@ -76,6 +76,8 @@ unsigned long lastCycleTime = 0;
 unsigned long messageSeqNumber = 0;
 unsigned long frameCount = 0;
 
+bool cameraReady = false;
+
 bool initCamera() {
   camera_config_t config;
   config.ledc_channel = LEDC_CHANNEL_0;
@@ -100,15 +102,16 @@ bool initCamera() {
   config.pixel_format = PIXFORMAT_JPEG;
 
   if (psramFound()) {
-    config.frame_size   = FRAMESIZE_VGA;  // 640x480 resolution
-    config.jpeg_quality = 12;             // 10-63 (lower = higher quality)
-    config.fb_count     = 2;
+    Serial.println("[Camera] PSRAM detected! Using QVGA (320x240) in PSRAM.");
+    config.frame_size   = FRAMESIZE_QVGA; // 320x240 (safe memory footprint)
+    config.jpeg_quality = 15;             // 10-63 (lower = higher quality)
+    config.fb_count     = 1;
     config.fb_location  = CAMERA_FB_IN_PSRAM;
-    config.grab_mode    = CAMERA_GRAB_LATEST;
+    config.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
   } else {
-    Serial.println("[Camera] PSRAM not detected; using DRAM QVGA (320x240) fallback.");
-    config.frame_size   = FRAMESIZE_QVGA; // 320x240 fits in internal DRAM
-    config.jpeg_quality = 14;
+    Serial.println("[Camera] PSRAM NOT detected; using QQVGA (160x120) in DRAM.");
+    config.frame_size   = FRAMESIZE_QQVGA; // 160x120 fits easily in internal DRAM
+    config.jpeg_quality = 18;
     config.fb_count     = 1;
     config.fb_location  = CAMERA_FB_IN_DRAM;
     config.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
@@ -221,7 +224,7 @@ void sendSensorTelemetry(float temperature, float humidity, float gasPpm, float 
 }
 
 void captureAndSendFrame() {
-  if (WiFi.status() != WL_CONNECTED) return;
+  if (!cameraReady || WiFi.status() != WL_CONNECTED) return;
 
   camera_fb_t* fb = esp_camera_fb_get();
   if (!fb) {
@@ -296,9 +299,12 @@ void setup() {
 
   dht.begin();
 
-  if (!initCamera()) {
-    Serial.println("[Fatal] Camera hardware initialization failed. Check ribbon cable.");
-    while (true) { delay(1000); }
+  Serial.printf("PSRAM Found: %s | Free Heap: %u | Free PSRAM: %u\n",
+                psramFound() ? "YES" : "NO", ESP.getFreeHeap(), ESP.getFreePsram());
+
+  cameraReady = initCamera();
+  if (!cameraReady) {
+    Serial.println("[Warning] Camera init failed. Continuing with Wi-Fi + sensor telemetry only.");
   }
 
   connectWiFi();
