@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 # Setup paths to import packages
+ingest_dir = str(Path(__file__).resolve().parent)
 root_dir = Path(__file__).resolve().parents[3]
 ml_pkg_path = str(root_dir / "packages" / "ml-classifier")
 cv_pkg_path = str(root_dir / "packages" / "cv-inference")
@@ -31,7 +32,7 @@ deforest_pkg_path = str(root_dir / "packages" / "deforestation")
 db_pkg_path = str(Path(__file__).resolve().parents[1] / "database")
 alerts_pkg_path = str(Path(__file__).resolve().parents[1] / "alerts")
 
-for p in [ml_pkg_path, cv_pkg_path, gateway_inference_path, gateway_fusion_path, fusion_pkg_path, deforest_pkg_path, db_pkg_path, alerts_pkg_path]:
+for p in [ingest_dir, ml_pkg_path, cv_pkg_path, gateway_inference_path, gateway_fusion_path, fusion_pkg_path, deforest_pkg_path, db_pkg_path, alerts_pkg_path]:
     if p not in sys.path:
         sys.path.insert(0, p)
 
