@@ -98,7 +98,7 @@ bool initCamera() {
   config.pin_sccb_scl = SIOC_GPIO_NUM;
   config.pin_pwdn     = PWDN_GPIO_NUM;
   config.pin_reset    = RESET_GPIO_NUM;
-  config.xclk_freq_hz = 20000000;
+  config.xclk_freq_hz = 8000000;  // 8 MHz prevents cam_hal FB-OVF while Wi-Fi is active
   config.pixel_format = PIXFORMAT_JPEG;
 
   if (psramFound()) {
@@ -227,6 +227,12 @@ void sendSensorTelemetry(float temperature, float humidity, float gasPpm, float 
 
 void captureAndSendFrame() {
   if (!cameraReady || WiFi.status() != WL_CONNECTED) return;
+
+  // Discard 1 stale buffered frame so we always capture a fresh image
+  camera_fb_t* stale = esp_camera_fb_get();
+  if (stale) {
+    esp_camera_fb_return(stale);
+  }
 
   camera_fb_t* fb = esp_camera_fb_get();
   if (!fb) {
