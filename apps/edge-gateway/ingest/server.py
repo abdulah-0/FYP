@@ -254,6 +254,14 @@ async def ingest_sensor_telemetry(payload: SensorTelemetryPayload, background_ta
 
     # Compute fusion update and broadcast via WebSocket
     fusion_score = get_live_fusion_score()
+    logger.info(
+        f"[SENSOR INGEST] node={node_id} seq={payload.seq} | "
+        f"Temp={t.temperature_c:.1f}C (dT={delta_temp:+.2f}) | "
+        f"RH={t.humidity_percent:.1f}% (dRH={delta_rh:+.2f}) | "
+        f"Gas={t.gas_ppm:.1f}ppm Smoke={t.smoke_ppm:.1f}ppm Flame={t.flame_detected} | "
+        f"ML={prediction['tier_label']} (score={prediction['sensor_score']:.3f}) | "
+        f"Fusion={fusion_score.get('severity_tier')} ({fusion_score.get('confidence_score', 0.0)*100:.1f}%)"
+    )
     schedule_ws_broadcast(background_tasks, {
         "type": "SENSOR_UPDATE",
         "record": record,
@@ -330,6 +338,13 @@ async def ingest_camera_frame(
     latest_vision_telemetry = record
 
     fusion_score = get_live_fusion_score()
+    logger.info(
+        f"[CAMERA INGEST] node={node_id} frame={x_frame_index} size={len(contents)}B | "
+        f"Label={record['predicted_label']} ({record['confidence']*100:.1f}%) | "
+        f"VisionScore={record['vision_score']:.3f} | Latency={record['latency_ms']}ms | "
+        f"Cached={record['is_cached']} | "
+        f"Fusion={fusion_score.get('severity_tier')} ({fusion_score.get('confidence_score', 0.0)*100:.1f}%)"
+    )
     schedule_ws_broadcast(background_tasks, {
         "type": "VISION_UPDATE",
         "vision": record,
