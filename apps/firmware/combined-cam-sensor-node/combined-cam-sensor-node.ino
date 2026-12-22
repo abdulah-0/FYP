@@ -21,6 +21,7 @@
 
 #include "esp_camera.h"
 #include <WiFi.h>
+#include <WebServer.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <DHT.h>
@@ -71,6 +72,7 @@ const unsigned long CYCLE_INTERVAL_MS = 10000; // 10 seconds
 #define STATUS_LED_PIN    33
 
 DHT dht(PIN_DHT, DHT_TYPE);
+WebServer camServer(80);
 
 unsigned long lastCycleTime = 0;
 unsigned long messageSeqNumber = 0;
@@ -150,6 +152,8 @@ bool connectWiFi() {
 
   if (WiFi.status() == WL_CONNECTED) {
     Serial.printf("\n[WiFi] Connected! IP: %s\n", WiFi.localIP().toString().c_str());
+    Serial.printf("[Browser Feed] Open http://%s/ or http://%s/capture in your browser\n",
+                  WiFi.localIP().toString().c_str(), WiFi.localIP().toString().c_str());
     digitalWrite(STATUS_LED_PIN, LOW); // Active LOW on ESP32-CAM
     return true;
   } else {
@@ -314,10 +318,37 @@ void setup() {
   }
 
   connectWiFi();
+
+  // Direct browser test endpoints on ESP32-CAM IP (port 80)
+  camServer.on("/", HTTP_GET, []() {
+    camServer.send(200, "text/html",
+      "<html><body style='background:#0f172a;color:#e2e8f0;font-family:sans-serif;text-align:center;padding:20px'>"
+      "<h2>ESP32-CAM Direct Live Feed</h2>"
+      "<img id='f' src='/capture' style='max-width:95%;border:2px solid #334155;border-radius:8px'/>"
+      "<script>setInterval(()=>{document.getElementById('f').src='/capture?t='+Date.now();},1500);</script>"
+      "</body></html>");
+  });
+  camServer.on("/capture", HTTP_GET, []() {
+    if (!cameraReady) {
+      camServer.send(503, "text/plain", "Camera not initialized");
+      return;
+    }
+    camera_fb_t* fb = esp_camera_fb_get();
+    if (!fb) {
+      camServer.send(500, "text/plain", "Camera capture failed");
+      return;
+    }
+    camServer.sendHeader("Cache-Control", "no-store");
+    camServer.send_P(200, "image/jpeg", (const char*)fb->buf, fb->len);
+    esp_camera_fb_return(fb);
+  });
+  camServer.begin();
+
   lastCycleTime = millis() - CYCLE_INTERVAL_MS; // Run first sensor + camera cycle immediately
 }
 
 void loop() {
+  camServer.handleClient();
   unsigned long currentMillis = millis();
   if (currentMillis - lastCycleTime >= CYCLE_INTERVAL_MS) {
     lastCycleTime = currentMillis;
