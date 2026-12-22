@@ -230,6 +230,14 @@
   - [x] `test_classifier.py` (4/4), `test_vision.py` (4/4 in 1.2s), `test_fusion.py` (6/6), and `test_gateway_ingest.py` (5/5 in 0.81s) all passed using the ONNX backend.
   - [x] Working: Yes.
 
+### Final Year Project Defense Presentation (`docs/Forest_Fire_Guardian_FYP_Defense.pptx`)
+- **Task**: Generate a 12-slide widescreen PowerPoint presentation (`python-pptx`) with embedded `matplotlib` benchmark charts covering Introduction, Old Solutions & Limitations, Our Solution, Architecture, Hardware Pinout, Edge AI (ONNX), Weather/NDVI, Adaptive Fusion, Dashboard/Alerting, Results, and Future Work.
+- **What was done**:
+  - Created [generate_defense_ppt.py](file:///c:/Users/snake/OneDrive/Desktop/FYP/scripts/generate_defense_ppt.py) and generated [Forest_Fire_Guardian_FYP_Defense.pptx](file:///c:/Users/snake/OneDrive/Desktop/FYP/docs/Forest_Fire_Guardian_FYP_Defense.pptx) along with charts in `docs/ppt_assets/`.
+- **Status / Verification**:
+  - [x] Verified `.pptx` generated cleanly (`178,646` bytes).
+  - [x] Working: Ready for defense presentation.
+
 ---
 
 
