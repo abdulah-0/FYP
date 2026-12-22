@@ -98,19 +98,17 @@ bool initCamera() {
   config.pin_sccb_scl = SIOC_GPIO_NUM;
   config.pin_pwdn     = PWDN_GPIO_NUM;
   config.pin_reset    = RESET_GPIO_NUM;
-  config.xclk_freq_hz = 8000000;  // 8 MHz prevents cam_hal FB-OVF while Wi-Fi is active
+  config.xclk_freq_hz = 10000000; // 10 MHz stable clock
   config.pixel_format = PIXFORMAT_JPEG;
 
   if (psramFound()) {
-    Serial.println("[Camera] PSRAM detected! Using QVGA (320x240) double-buffer in PSRAM.");
     config.frame_size   = FRAMESIZE_QVGA; // 320x240
     config.jpeg_quality = 15;             // 10-63 (lower = higher quality)
-    config.fb_count     = 2;              // 2 buffers + GRAB_LATEST prevents FB-OVF
+    config.fb_count     = 1;              // Single clean frame per on-demand capture
     config.fb_location  = CAMERA_FB_IN_PSRAM;
-    config.grab_mode    = CAMERA_GRAB_LATEST;
+    config.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
   } else {
-    Serial.println("[Camera] PSRAM NOT detected; using QQVGA (160x120) in DRAM.");
-    config.frame_size   = FRAMESIZE_QQVGA; // 160x120 fits easily in internal DRAM
+    config.frame_size   = FRAMESIZE_QQVGA; // 160x120 in internal DRAM
     config.jpeg_quality = 18;
     config.fb_count     = 1;
     config.fb_location  = CAMERA_FB_IN_DRAM;
@@ -228,15 +226,17 @@ void sendSensorTelemetry(float temperature, float humidity, float gasPpm, float 
 void captureAndSendFrame() {
   if (!cameraReady || WiFi.status() != WL_CONNECTED) return;
 
-  // Discard 1 stale buffered frame so we always capture a fresh image
-  camera_fb_t* stale = esp_camera_fb_get();
-  if (stale) {
-    esp_camera_fb_return(stale);
+  // Initialize camera on-demand for this frame so DMA cannot overflow during Wi-Fi sleep/connect
+  if (!initCamera()) {
+    Serial.println("[Camera] On-demand init failed!");
+    return;
   }
+  delay(150); // Allow sensor auto-exposure to settle
 
   camera_fb_t* fb = esp_camera_fb_get();
   if (!fb) {
     Serial.println("[Camera] Frame capture failed!");
+    esp_camera_deinit();
     return;
   }
 
@@ -262,6 +262,7 @@ void captureAndSendFrame() {
 
   http.end();
   esp_camera_fb_return(fb);
+  esp_camera_deinit(); // Stop DMA between cycles to completely prevent FB-OVF
 }
 
 void runCycle() {
@@ -315,6 +316,8 @@ void setup() {
   cameraReady = initCamera();
   if (!cameraReady) {
     Serial.println("[Warning] Camera init failed. Continuing with Wi-Fi + sensor telemetry only.");
+  } else {
+    esp_camera_deinit(); // Keep camera idle until captureAndSendFrame() runs
   }
 
   connectWiFi();
