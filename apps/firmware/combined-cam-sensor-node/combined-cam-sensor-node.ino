@@ -102,12 +102,12 @@ bool initCamera() {
   config.pixel_format = PIXFORMAT_JPEG;
 
   if (psramFound()) {
-    Serial.println("[Camera] PSRAM detected! Using QVGA (320x240) in PSRAM.");
-    config.frame_size   = FRAMESIZE_QVGA; // 320x240 (safe memory footprint)
+    Serial.println("[Camera] PSRAM detected! Using QVGA (320x240) double-buffer in PSRAM.");
+    config.frame_size   = FRAMESIZE_QVGA; // 320x240
     config.jpeg_quality = 15;             // 10-63 (lower = higher quality)
-    config.fb_count     = 1;
+    config.fb_count     = 2;              // 2 buffers + GRAB_LATEST prevents FB-OVF
     config.fb_location  = CAMERA_FB_IN_PSRAM;
-    config.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
+    config.grab_mode    = CAMERA_GRAB_LATEST;
   } else {
     Serial.println("[Camera] PSRAM NOT detected; using QQVGA (160x120) in DRAM.");
     config.frame_size   = FRAMESIZE_QQVGA; // 160x120 fits easily in internal DRAM
@@ -211,6 +211,8 @@ void sendSensorTelemetry(float temperature, float humidity, float gasPpm, float 
 
   HTTPClient http;
   String url = String("http://") + GATEWAY_HOST + ":" + GATEWAY_PORT + SENSOR_PATH;
+  Serial.printf("[Sensor HTTP] POST -> %s\n", url.c_str());
+  http.setTimeout(5000);
   http.begin(url);
   http.addHeader("Content-Type", "application/json");
 
@@ -237,6 +239,8 @@ void captureAndSendFrame() {
 
   HTTPClient http;
   String url = String("http://") + GATEWAY_HOST + ":" + GATEWAY_PORT + CAMERA_PATH;
+  Serial.printf("[Camera HTTP] POST -> %s\n", url.c_str());
+  http.setTimeout(8000);
   http.begin(url);
   http.addHeader("Content-Type", "image/jpeg");
   http.addHeader("X-Node-ID", NODE_ID);
@@ -308,7 +312,7 @@ void setup() {
   }
 
   connectWiFi();
-  lastCycleTime = millis();
+  lastCycleTime = millis() - CYCLE_INTERVAL_MS; // Run first sensor + camera cycle immediately
 }
 
 void loop() {
