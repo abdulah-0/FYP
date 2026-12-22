@@ -4,12 +4,17 @@ let telemetryChart = null;
 let gisMap = null;
 let nodeMarker = null;
 let dangerPerimeter = null;
+let nodeMarker2 = null;
+let dangerPerimeter2 = null;
 let ndviLayerGroup = null;
 let webSocket = null;
 let pollingTimer = null;
+let secondaryPollingTimer = null;
 
 const POLLING_INTERVAL_MS = 2000;
 let apiBaseUrl = localStorage.getItem("fg_gateway_url") || "";
+let apiBaseUrl2 = localStorage.getItem("fg_gateway_url_2") || "";
+let activeNodeIndex = 1; // 1 = Pi 1, 2 = Pi 2
 
 // Initialize Dashboard
 document.addEventListener("DOMContentLoaded", () => {
@@ -31,11 +36,15 @@ function setupSettingsModal() {
   const btnSave = document.getElementById("btn-save-gateway-url");
   const btnReset = document.getElementById("btn-reset-gateway-url");
   const inputUrl = document.getElementById("input-gateway-url");
+  const inputUrl2 = document.getElementById("input-gateway-url-2");
 
   inputUrl.value = apiBaseUrl;
+  if (inputUrl2) inputUrl2.value = apiBaseUrl2;
+  syncDualNodeUI();
 
   btnSettings.addEventListener("click", () => {
     inputUrl.value = apiBaseUrl;
+    if (inputUrl2) inputUrl2.value = apiBaseUrl2;
     modal.classList.remove("hidden");
   });
 
@@ -46,21 +55,73 @@ function setupSettingsModal() {
     if (val.endsWith("/")) val = val.slice(0, -1);
     apiBaseUrl = val;
     localStorage.setItem("fg_gateway_url", apiBaseUrl);
+
+    if (inputUrl2) {
+      let val2 = inputUrl2.value.trim();
+      if (val2.endsWith("/")) val2 = val2.slice(0, -1);
+      apiBaseUrl2 = val2;
+      if (apiBaseUrl2) {
+        localStorage.setItem("fg_gateway_url_2", apiBaseUrl2);
+      } else {
+        localStorage.removeItem("fg_gateway_url_2");
+      }
+    }
+
+    if (!apiBaseUrl2 && activeNodeIndex === 2) activeNodeIndex = 1;
+    syncDualNodeUI();
     modal.classList.add("hidden");
     initWebSocketOrPolling();
   });
 
   btnReset.addEventListener("click", () => {
     apiBaseUrl = "";
+    apiBaseUrl2 = "";
+    activeNodeIndex = 1;
     localStorage.removeItem("fg_gateway_url");
+    localStorage.removeItem("fg_gateway_url_2");
     inputUrl.value = "";
+    if (inputUrl2) inputUrl2.value = "";
+    syncDualNodeUI();
     modal.classList.add("hidden");
     initWebSocketOrPolling();
   });
 }
 
-function getApiUrl(path) {
-  return `${apiBaseUrl}${path}`;
+function syncDualNodeUI() {
+  const switcher = document.getElementById("node-switcher");
+  const camCard2 = document.getElementById("camera-card-2");
+  const hasNode2 = Boolean(apiBaseUrl2);
+
+  if (switcher) switcher.classList.toggle("hidden", !hasNode2);
+  if (camCard2) camCard2.classList.toggle("hidden", !hasNode2);
+
+  const btn1 = document.getElementById("btn-select-node-1");
+  const btn2 = document.getElementById("btn-select-node-2");
+  if (btn1 && btn2) {
+    if (activeNodeIndex === 1) {
+      btn1.className = "px-2.5 py-1 rounded-md bg-emerald-600 text-slate-950 font-semibold transition";
+      btn2.className = "px-2.5 py-1 rounded-md text-slate-300 hover:text-white transition";
+    } else {
+      btn2.className = "px-2.5 py-1 rounded-md bg-emerald-600 text-slate-950 font-semibold transition";
+      btn1.className = "px-2.5 py-1 rounded-md text-slate-300 hover:text-white transition";
+    }
+  }
+}
+
+function selectActiveNode(nodeIdx) {
+  if (nodeIdx === 2 && !apiBaseUrl2) return;
+  activeNodeIndex = nodeIdx;
+  syncDualNodeUI();
+  initWebSocketOrPolling();
+}
+
+function getBaseForNode(nodeIdx = activeNodeIndex) {
+  if (nodeIdx === 2 && apiBaseUrl2) return apiBaseUrl2;
+  return apiBaseUrl;
+}
+
+function getApiUrl(path, nodeIdx = activeNodeIndex) {
+  return `${getBaseForNode(nodeIdx)}${path}`;
 }
 
 // 1. Initialize Interactive Leaflet GIS Map (Margalla Hills)
@@ -92,15 +153,31 @@ function initGISMap() {
   });
 
   nodeMarker = L.marker([defaultLat, defaultLon], { icon: stationIcon }).addTo(gisMap);
-  nodeMarker.bindPopup(`<b>Station Node ESP32_01</b><br>Margalla Ridge Surveillance<br>Status: Operational`).openPopup();
+  nodeMarker.bindPopup(`<b>Node 1 (Pi 1)</b><br>Margalla Ridge Surveillance`).openPopup();
 
-  // Dynamic Fire Threat Perimeter Circle
+  // Dynamic Fire Threat Perimeter Circle (Node 1)
   dangerPerimeter = L.circle([defaultLat, defaultLon], {
     color: "#10b981",
     fillColor: "#10b981",
     fillOpacity: 0.15,
     radius: 300
   }).addTo(gisMap);
+
+  // Node 2 Marker & Perimeter (shown when Node 2 Gateway URL is configured)
+  const stationIcon2 = L.divIcon({
+    className: "custom-pin",
+    html: `<div class="w-5 h-5 rounded-full bg-sky-500 border-2 border-white shadow-lg flex items-center justify-center text-[10px] animate-pulse">📡</div>`,
+    iconSize: [20, 20],
+    iconAnchor: [10, 10]
+  });
+  nodeMarker2 = L.marker([defaultLat + 0.008, defaultLon + 0.008], { icon: stationIcon2 });
+  nodeMarker2.bindPopup(`<b>Node 2 (Pi 2)</b><br>Secondary Sector Surveillance`);
+  dangerPerimeter2 = L.circle([defaultLat + 0.008, defaultLon + 0.008], {
+    color: "#0ea5e9",
+    fillColor: "#0ea5e9",
+    fillOpacity: 0.15,
+    radius: 300
+  });
 }
 
 // Visualizes sample Sentinel-2 NDVI spatial grid around Margalla Hills
@@ -136,25 +213,34 @@ function renderNDVIGridMock(centerLat, centerLon) {
 }
 
 // Update Map Position & Threat Radius
-function updateMapSurveillance(lat, lon, tierId) {
-  if (!gisMap || !nodeMarker || !dangerPerimeter) return;
+function updateMapSurveillance(lat, lon, tierId, nodeIdx = activeNodeIndex) {
+  const marker = nodeIdx === 2 ? nodeMarker2 : nodeMarker;
+  const perimeter = nodeIdx === 2 ? dangerPerimeter2 : dangerPerimeter;
+  if (!gisMap || !marker || !perimeter) return;
 
-  nodeMarker.setLatLng([lat, lon]);
-  dangerPerimeter.setLatLng([lat, lon]);
-  document.getElementById("map-gps-coord").textContent = `${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E`;
+  if (nodeIdx === 2 && !gisMap.hasLayer(marker)) {
+    marker.addTo(gisMap);
+    perimeter.addTo(gisMap);
+  }
+
+  marker.setLatLng([lat, lon]);
+  perimeter.setLatLng([lat, lon]);
+  if (nodeIdx === activeNodeIndex) {
+    document.getElementById("map-gps-coord").textContent = `${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E`;
+  }
 
   if (tierId === 3) { // Fire Detected
-    dangerPerimeter.setStyle({ color: "#ef4444", fillColor: "#ef4444", fillOpacity: 0.4 });
-    dangerPerimeter.setRadius(700);
+    perimeter.setStyle({ color: "#ef4444", fillColor: "#ef4444", fillOpacity: 0.4 });
+    perimeter.setRadius(700);
   } else if (tierId === 2) { // High Risk
-    dangerPerimeter.setStyle({ color: "#f97316", fillColor: "#f97316", fillOpacity: 0.3 });
-    dangerPerimeter.setRadius(500);
+    perimeter.setStyle({ color: "#f97316", fillColor: "#f97316", fillOpacity: 0.3 });
+    perimeter.setRadius(500);
   } else if (tierId === 1) { // Warning
-    dangerPerimeter.setStyle({ color: "#eab308", fillColor: "#eab308", fillOpacity: 0.2 });
-    dangerPerimeter.setRadius(350);
+    perimeter.setStyle({ color: "#eab308", fillColor: "#eab308", fillOpacity: 0.2 });
+    perimeter.setRadius(350);
   } else { // Safe
-    dangerPerimeter.setStyle({ color: "#10b981", fillColor: "#10b981", fillOpacity: 0.15 });
-    dangerPerimeter.setRadius(250);
+    perimeter.setStyle({ color: "#10b981", fillColor: "#10b981", fillOpacity: 0.15 });
+    perimeter.setRadius(250);
   }
 }
 
@@ -245,11 +331,22 @@ function initWebSocketOrPolling() {
     clearInterval(pollingTimer);
     pollingTimer = null;
   }
+  if (secondaryPollingTimer) {
+    clearInterval(secondaryPollingTimer);
+    secondaryPollingTimer = null;
+  }
 
-  const base = apiBaseUrl || window.location.origin;
+  const base = getBaseForNode(activeNodeIndex) || window.location.origin;
   const wsProto = base.startsWith("https") ? "wss:" : "ws:";
   const host = base.replace(/^https?:\/\//, "");
   const wsUrl = `${wsProto}//${host}/ws/telemetry`;
+
+  // Always poll the background node (e.g. Node 2 when viewing Node 1) for dual camera + map
+  if (apiBaseUrl2) {
+    const bgIdx = activeNodeIndex === 1 ? 2 : 1;
+    fetchSecondaryNodeFeed(bgIdx);
+    secondaryPollingTimer = setInterval(() => fetchSecondaryNodeFeed(bgIdx), 4000);
+  }
 
   try {
     webSocket = new WebSocket(wsUrl);
@@ -505,6 +602,46 @@ function updatePillars(fusionData, latestData) {
   }
 }
 
+async function fetchSecondaryNodeFeed(nodeIdx) {
+  const base = getBaseForNode(nodeIdx);
+  if (!base) return;
+  try {
+    const [resFusion, resLatest] = await Promise.all([
+      fetch(getApiUrl("/api/v1/fusion/score", nodeIdx)),
+      fetch(getApiUrl("/api/v1/telemetry/latest", nodeIdx))
+    ]);
+    if (!resFusion.ok || !resLatest.ok) return;
+    const fusionData = await resFusion.json();
+    const latestData = await resLatest.json();
+    const f = fusionData.fusion || fusionData;
+
+    const lat = (latestData.sensor && latestData.sensor.latitude) || (nodeIdx === 2 ? 33.7511 : 33.7431);
+    const lon = (latestData.sensor && latestData.sensor.longitude) || (nodeIdx === 2 ? 73.0312 : 73.0232);
+    updateMapSurveillance(lat, lon, f.tier_id, nodeIdx);
+
+    if (latestData.vision) {
+      updateCameraSlot(nodeIdx, latestData.vision);
+    }
+  } catch (e) {
+    // Secondary node offline
+  }
+}
+
+function updateCameraSlot(nodeIdx, vis) {
+  const isNode2 = nodeIdx === 2;
+  const imgEl = document.getElementById(isNode2 ? "camera-frame-2" : "camera-frame");
+  const idEl = document.getElementById(isNode2 ? "cam-node-id-2" : "cam-node-id");
+  const statusEl = document.getElementById(isNode2 ? "cam-node-2-status" : "cam-node-1-status");
+
+  if (idEl) idEl.textContent = vis.node_id || (isNode2 ? "ESP32_CAM_02" : "ESP32_CAM_01");
+  if (statusEl && vis.predicted_label) {
+    statusEl.textContent = `(${vis.predicted_label} ${(vis.confidence * 100).toFixed(0)}%)`;
+  }
+  if (imgEl) {
+    imgEl.src = `${getApiUrl("/api/v1/telemetry/camera/latest_image", nodeIdx)}?t=${Date.now()}`;
+  }
+}
+
 function updateVisionPillar(vis) {
   const visClassEl = document.getElementById("val-vis-class");
   visClassEl.textContent = vis.predicted_label;
@@ -518,10 +655,7 @@ function updateVisionPillar(vis) {
 
   document.getElementById("val-vis-conf").textContent = `${(vis.confidence * 100).toFixed(1)}%`;
   document.getElementById("val-vis-lat").textContent = `${vis.latency_ms} ms`;
-  document.getElementById("cam-node-id").textContent = vis.node_id || "ESP32_CAM_01";
-
-  const imgEl = document.getElementById("camera-frame");
-  imgEl.src = `${getApiUrl("/api/v1/telemetry/camera/latest_image")}?t=${new Date().getTime()}`;
+  updateCameraSlot(activeNodeIndex, vis);
   document.getElementById("cam-timestamp").textContent = new Date().toLocaleTimeString();
 }
 
