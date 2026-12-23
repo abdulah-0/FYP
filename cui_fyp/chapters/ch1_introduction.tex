@@ -14,11 +14,11 @@ Forest reserves need a low-cost early-warning system that joins ground-level sen
 \section{Project Objectives}\label{sec:objectives}
 We set five concrete targets for the system:
 \begin{enumerate}[label=\textbf{O\arabic*.}]
-  \item \textbf{Field Telemetry & Camera Capture:} Read temperature, \ac{RH}, gas/smoke concentration, and \ac{IR} flame state on an ESP32 node over Wi-Fi alongside $640\times480$ JPEG camera frames.
+  \item \textbf{Field Telemetry \& Camera Capture:} Read temperature, \ac{RH}, gas/smoke concentration, and \ac{IR} flame state on an ESP32 node over Wi-Fi alongside $640\times480$ JPEG camera frames.
   \item \textbf{Sensor Risk Model:} Train a \ac{ML} classifier on historical wildfire records \cite{abid2019algerian} with rate-of-change features ($\Delta T/\Delta t$, $\Delta\text{RH}/\Delta t$) that achieves at least 88\,\% test accuracy and $\ge 95\,\%$ precision on active fires.
-  \item \textbf{Vision & Satellite Integration:} Run a pretrained SigLIP2 fire/smoke classifier \cite{prithiv2025forestfire} on edge hardware and pair it with a Sentinel-2 \ac{NDVI} fuel-risk layer \cite{drusch2012sentinel2} for Margalla Hills.
+  \item \textbf{Vision \& Satellite Integration:} Run a pretrained SigLIP2 fire/smoke classifier \cite{prithiv2025forestfire} on edge hardware and pair it with a Sentinel-2 \ac{NDVI} fuel-risk layer \cite{drusch2012sentinel2} for Margalla Hills.
   \item \textbf{Adaptive Multi-Modal Fusion:} Combine all four scores using nighttime reweighting and rain suppression so overall benchmark accuracy reaches $\ge 95\,\%$, \ac{FAR} stays $\le 5\,\%$, and a gateway cycle finishes within $100\,\text{ms}$.
-  \item \textbf{Live GIS Dashboard & Alerts:} Push live node readings, camera frames, and threat circles to a web map on Vercel, with Telegram and webhook alerts whenever a critical fire event occurs.
+  \item \textbf{Live GIS Dashboard \& Alerts:} Push live node readings, camera frames, and threat circles to a web map on Vercel, with Telegram and webhook alerts whenever a critical fire event occurs.
 \end{enumerate}
 
 \section{Document Conventions}\label{sec:conventions}
