@@ -13,7 +13,7 @@ A few practical limits remain. First, the current benchmark validates edge cases
 Catching wildfires early in peri-urban zones like Margalla Hills National Park protects timber, wildlife habitats, and nearby homes while cutting down toxic smoke exposure. Keeping per-node hardware under PKR~25,000 also makes it realistic for local forestry departments to deploy multiple nodes instead of relying on expensive tower cameras.
 
 \section{Ethical and Legal Considerations}\label{sec:ethics}
-Field cameras in public parks raise obvious privacy questions. Processing frames directly on the Raspberry Pi and keeping only the latest frame in memory—rather than uploading continuous video to third-party clouds—limits unnecessary surveillance. Any real deployment would still need clear signage and approval from local forestry authorities.
+Field cameras in public parks raise obvious privacy questions. Processing frames directly on the Raspberry Pi and keeping only the latest frame in memory---rather than uploading continuous video to third-party clouds---limits unnecessary surveillance. Any real deployment would still need clear signage and approval from local forestry authorities.
 
 \section{Use of Modern Engineering Tools}\label{sec:tools}
 \begin{table}[htbp]
@@ -33,7 +33,7 @@ Frontend & HTML5, Tailwind, Leaflet.js, Vercel & Interactive \ac{GIS} \ac{NDVI} 
 \end{table}
 
 \section{Engineering Knowledge Beyond Textbooks}\label{sec:beyond}
-Building the physical prototype surfaced problems that rarely show up in coursework—most notably ADC2/Wi-Fi hardware conflicts on the ESP32, camera DMA buffer overflows under load, memory exhaustion from PyTorch on a 1\,GB Pi, and CORS/mixed-content blocks between a Vercel HTTPS frontend and a local LAN gateway.
+Building the physical prototype surfaced problems that rarely show up in coursework---most notably ADC2/Wi-Fi hardware conflicts on the ESP32, camera DMA buffer overflows under load, memory exhaustion from PyTorch on a 1\,GB Pi, and CORS/mixed-content blocks between a Vercel HTTPS frontend and a local LAN gateway.
 
 \section{Project Management and Teamwork}\label{sec:pm}
 Work was split across the three team members by subsystem while keeping weekly integration checks on the shared GitHub repository. Table~\ref{tab:contrib} summarizes each member's responsibilities.
