@@ -63,7 +63,7 @@ The codebase is split into four packages and two applications:
   \item \textbf{Sensor \ac{ML} (\texttt{packages/ml-classifier}):} Cleans 243 records from the Algerian Forest Fires dataset \cite{abid2019algerian}, models MQ-2 gas/smoke channels, computes $\Delta T$ and $\Delta\text{RH}$, and exports a \texttt{StandardScaler} + \ac{RF} pipeline to \texttt{sensor\_classifier.onnx} (403.7\,KB) outputting $S_{\text{sensor}} \in [0,1]$.
   \item \textbf{Computer Vision (\texttt{packages/cv-inference}):} Exports SigLIP2 \cite{prithiv2025forestfire} to dynamic INT8 ONNX (\texttt{vision\_fire\_int8.onnx}, 82.5\,MB) to output \texttt{Fire}, \texttt{Smoke}, and \texttt{Normal} probabilities and $S_{\text{vision}} \in [0,1]$ via \texttt{GatewayVisionService}.
   \item \textbf{Deforestation Layer (\texttt{packages/deforestation}):} Stores a 390-cell Sentinel-2 \ac{NDVI} grid for Margalla Hills and finds the nearest cell using Haversine distance to return $S_{\text{deforest}} \in [0.10, 0.85]$.
-  \item \textbf{Edge Gateway \& Dashboard (\texttt{apps/edge-gateway}, \texttt{apps/dashboard}):} FastAPI server with \ac{CORS}, SQLite storage (\texttt{telemetry.db}), cooldown-limited Telegram/webhook \texttt{AlertDispatcher}, and WebSocket streaming to a dual-node Leaflet \ac{GIS} UI.
+  \item \textbf{Edge Gateway \& Dashboard (\texttt{apps/edge-gateway}, \texttt{apps/dashboard}):} FastAPI server with \ac{CORS}, SQLite database storage, cooldown-limited Telegram/webhook \texttt{AlertDispatcher}, and WebSocket streaming to a dual-node Leaflet \ac{GIS} UI.
 \end{itemize}
 
 \section{Mathematical Modeling}\label{sec:model}

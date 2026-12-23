@@ -3,7 +3,7 @@
 \section{Additional Edge-Case Benchmark Notes}
 Across the 100-scenario benchmark (\texttt{packages/fusion-engine/benchmark\_results.json}):
 \begin{itemize}
-  \item \textbf{Solar Glare Rejection (10 scenarios):} Vision score spiked to $0.72$--$0.81$, yet normal ground telemetry ($S_{\text{sensor}} < 0.20$) kept fused confidence below critical thresholds (0 false alarms).
+  \item \textbf{Solar Glare Rejection (10 scenarios):} Vision score spiked to $0.72$--$0.81$, yet normal ground sensor readings ($S_{\text{sensor}} < 0.20$) kept fused confidence below critical thresholds (0 false alarms).
   \item \textbf{Nighttime Smoldering (15 scenarios):} Nighttime reweighting ($W_S=0.60, W_V=0.10$) detected all 15 smoldering fires despite low optical scores ($S_{\text{vision}} = 0.15$).
   \item \textbf{Rain Suppression (10 scenarios):} Rainfall $\ge 5.0\,\text{mm}$ suppressed hazy optical smoke false positives.
 \end{itemize}

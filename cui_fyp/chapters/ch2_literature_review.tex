@@ -26,7 +26,7 @@ Satellite \ac{NDVI} / Thermal \cite{drusch2012sentinel2,gorelick2017google} & MO
 
 \section{System Analysis}\label{sec:analysis}
 \subsection{Stakeholders and Use Cases}
-The main users are forestry rangers and emergency dispatchers (who monitor the \ac{GIS} map and receive Telegram alerts), environmental researchers (who inspect SQLite logs and \ac{NDVI} layers), and system operators (who adjust fusion weights and gateway links). Core workflows include continuous telemetry ingestion, four-modality risk scoring, emergency notification, and historical chart review.
+The main users are forestry rangers and emergency dispatchers (who monitor the \ac{GIS} map and receive Telegram alerts), environmental researchers (who inspect SQLite logs and \ac{NDVI} layers), and system operators (who adjust fusion weights and gateway links). Core workflows include continuous sensor ingestion, four-modality risk scoring, emergency notification, and historical chart review.
 
 \subsection{Requirements}\label{sec:requirements}
 Following IEEE~830 \cite{ieee830}, Table~\ref{tab:requirements} sets measurable targets traced through Chapter~\ref{ch:design} and verified in Chapter~\ref{ch:impl}.
@@ -38,8 +38,8 @@ Following IEEE~830 \cite{ieee830}, Table~\ref{tab:requirements} sets measurable 
 \toprule
 \textbf{ID} & \textbf{Requirement} & \textbf{Target} & \textbf{Verification}\\
 \midrule
-FR-01  & Acquire sensor telemetry and $640\times480$ JPEG frames & Every 3--10\,s & Hardware Test\\
-FR-02  & Classify sensor telemetry into 4 risk tiers using \ac{ML} & $\ge 88\,\%$ accuracy & Unit Test\\
+FR-01  & Acquire sensor readings and $640\times480$ JPEG frames & Every 3--10\,s & Hardware Test\\
+FR-02  & Classify sensor readings into 4 risk tiers using \ac{ML} & $\ge 88\,\%$ accuracy & Unit Test\\
 FR-03  & Compute \ac{NDVI} deforestation risk for node GPS coordinates & $< 5\,\text{ms}$ lookup & Unit Test\\
 FR-04  & Fuse 4 modalities with nighttime \& rain adaptation & $\ge 95\,\%$ accuracy & Benchmark\\
 FR-05  & Dispatch rate-limited emergency alerts (Console/Telegram) & Tier $\ge 2$ & Integration Test\\
@@ -57,4 +57,4 @@ ESP32 \ac{GPIO} pins tolerate at most 3.3\,V logic \cite{espressif2024esp32}, wh
 We built the field node on an \ac{AI}-Thinker ESP32-CAM board \cite{espressif2024esp32} wired to a DHT11/DHT22 \cite{aosong2015dht22}, an MQ-2 gas/smoke sensor \cite{hanwei2014mq2}, and an \ac{IR} flame module via free SD-slot pins (\texttt{GPIO 13, 14, 15}). Each node pairs with a 1\,GB Raspberry Pi~4 Model~B \cite{raspberrypi2019pi4} and a USB webcam. Running FastAPI \cite{fastapi2025} with quantized ONNX Runtime models instead of PyTorch lets the Pi score both sensors and camera frames within 1\,GB of RAM, while Cloudflare Tunnel bridges the local gateway to our Vercel-hosted Leaflet \ac{GIS} dashboard \cite{leaflet2025}.
 
 \section{Summary and Research Gap}\label{sec:gap}
-Most earlier systems rely on a single sensing channel, leaving them vulnerable to heatwaves, glare, or darkness. Combining ground telemetry, quantized edge vision, local weather, and satellite \ac{NDVI} with context-aware weighting closes that gap at a student-budget price point.
+Most earlier systems rely on a single sensing channel, leaving them vulnerable to heatwaves, glare, or darkness. Combining ground sensor readings, quantized edge vision, local weather, and satellite \ac{NDVI} with context-aware weighting closes that gap at a student-budget price point.

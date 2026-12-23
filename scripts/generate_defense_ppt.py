@@ -542,14 +542,14 @@ def build_presentation():
         s8, 6.8, 1.4, 5.9, 2.5,
         "WebSockets & Dual Feeds",
         [
-            "Live push via /ws/telemetry (with 2s HTTP fallback).",
+            "Live WebSocket push (with 2s HTTP fallback).",
             "Side-by-side Node 1 & Node 2 camera feeds + Chart.js.",
         ],
         accent=ACCENT_BLUE,
     )
     add_card(
         s8, 0.6, 4.2, 5.9, 2.5,
-        "SQLite History (telemetry.db)",
+        "SQLite History Storage",
         [
             "Indexed storage of all sensor readings & timestamps.",
             "Powers live charts & incident history queries.",

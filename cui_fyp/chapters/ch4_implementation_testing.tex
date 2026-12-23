@@ -37,7 +37,7 @@ int readMQ2RawWithWiFiPause() {
 }
 \end{lstlisting}
 
-On the Pi~4B gateway, \texttt{apps/edge-gateway/ingest/server.py} serves FastAPI \ac{REST} endpoints (\texttt{/api/v1/telemetry/sensor}, \texttt{/api/v1/telemetry/camera/frame}, \texttt{/api/v1/fusion/score}) alongside a live WebSocket stream (\texttt{/ws/telemetry}). Readings are logged to SQLite (\texttt{data/telemetry.db}), \texttt{AlertDispatcher} enforces a 60\,s cooldown on critical Telegram/webhook alerts, and a Cloudflare Tunnel exposes the local port over HTTPS/WSS to the Vercel-hosted Leaflet \ac{GIS} dashboard.
+On the Pi~4B gateway, \texttt{apps/edge-gateway/ingest/server.py} serves FastAPI \ac{REST} endpoints for sensor ingestion, camera frames, and fusion scores alongside a live WebSocket stream. Readings are logged to a local SQLite database, \texttt{AlertDispatcher} enforces a 60\,s cooldown on critical Telegram/webhook alerts, and a Cloudflare Tunnel exposes the local port over HTTPS/WSS to the Vercel-hosted Leaflet \ac{GIS} dashboard.
 
 \section{Experimental Setup and Test Methodology}\label{sec:setup}
 We tested the system at two levels. First, 23 automated unit and integration tests checked every package in the monorepo. Second, \texttt{scripts/benchmark\_system.py} ran a 100-scenario multi-modal benchmark and a 50-iteration latency sweep across mixed conditions: 30 normal baselines, 15 summer heatwaves, 10 solar glare cases, 10 heavy rain or fog cases, 15 nighttime smoldering fires, and 20 active wildfires.
