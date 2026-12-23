@@ -1,24 +1,24 @@
 \chapter{Hardware Implementation, Testing and Results}\label{ch:impl}
 
 \section{Hardware Implementation}\label{sec:hwimpl}
-The field node prototype was assembled on a single \ac{AI}-Thinker ESP32-CAM module paired with an OV2640 2\,MP camera, DHT22 temperature/humidity sensor, MQ-2 combustible gas/smoke module, and an \ac{IR} flame sensor (760--1100\,nm). Table~\ref{tab:wiring} summarizes the hardware pin connections matching \texttt{combined-cam-sensor-node.ino}.
+Each field node prototype was assembled using an \ac{AI}-Thinker ESP32-CAM board (running sensors-only firmware \texttt{cam-board-sensors-only.ino}) wired to a DHT11/DHT22 temperature/humidity sensor, MQ-2 combustible gas/smoke module, and an \ac{IR} flame sensor (760--1100\,nm), paired with a USB HD webcam connected directly to the Raspberry Pi~4 Model~B (1\,GB RAM) gateway via \texttt{fswebcam} (\texttt{pi\_usb\_cam.py}). Table~\ref{tab:wiring} summarizes the hardware connections.
 
 \begin{table}[htbp]
 \centering
-\caption{Single-board ESP32-CAM sensor wiring mapping.}\label{tab:wiring}
+\caption{Field node sensor and camera wiring mapping.}\label{tab:wiring}
 \begin{tabularx}{\textwidth}{@{}llllX@{}}
 \toprule
-\textbf{Sensor} & \textbf{Sensor Pin} & \textbf{ESP32-CAM Pin} & \textbf{Power} & \textbf{Interface / Notes}\\
+\textbf{Component} & \textbf{Pin} & \textbf{Connected To} & \textbf{Power} & \textbf{Interface / Notes}\\
 \midrule
-DHT22 & \texttt{DATA} & \texttt{GPIO 14} & 3.3\,V & Digital 1-wire protocol\\
-IR Flame & \texttt{DOUT} & \texttt{GPIO 15} & 3.3\,V & Active \texttt{LOW} digital trigger\\
-MQ-2 & \texttt{AOUT} & \texttt{GPIO 13} & 5.0\,V & ADC2\_CH4; sampled during 30\,ms Wi-Fi pause\\
-OV2640 & CSI Ribbon & Dedicated CSI & 3.3\,V & $640\times480$ JPEG via \ac{PSRAM}\\
+DHT11 / DHT22 & \texttt{DATA} & ESP32 \texttt{GPIO 14} & 3.3\,V & Digital 1-wire protocol\\
+IR Flame & \texttt{DOUT} & ESP32 \texttt{GPIO 15} & 3.3\,V & Active \texttt{LOW} digital trigger\\
+MQ-2 & \texttt{AOUT} & ESP32 \texttt{GPIO 13} & 5.0\,V & ADC2\_CH4; sampled during 30\,ms Wi-Fi pause\\
+USB Webcam & USB & Raspberry Pi~4B & 5.0\,V & $640\times480$ JPEG via \texttt{fswebcam} every 3\,s\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-During hardware bring-up, two critical constraints were resolved: (1) supplying 5\,V via a stable USB power source to avoid ESP32-CAM brownout resets when the MQ-2 heater and Wi-Fi transmit simultaneously, and (2) disconnecting sensors from boot-strapping pins during serial flashing via the ESP32-CAM-MB USB programmer.
+During hardware bring-up, three practical constraints were resolved: (1) supplying a stable 5\,V source and using atomic file replacement (\texttt{os.replace}) on the gateway to prevent half-written JPEG frames, (2) converting both \ac{AI} models to quantized ONNX format (\texttt{sensor\_classifier.onnx} at 403.7\,KB and \texttt{vision\_fire\_int8.onnx} at 82.5\,MB) so the 1\,GB Raspberry Pi runs full inference on \texttt{onnxruntime} without exhausting memory/storage on PyTorch, and (3) transitioning from the onboard OV2640 ribbon camera (which experienced DMA \texttt{FB-OVF} contention) to a reliable USB webcam stream.
 
 \section{Software and Firmware Implementation}\label{sec:swimpl}
 The combined firmware (\texttt{apps/firmware/combined-cam-sensor-node/combined-cam-sensor-node.ino}) executes a 10\,s acquisition-and-upload cycle. Listing~\ref{lst:adc2} shows the ADC2 Wi-Fi pause helper that enables reliable MQ-2 analog sampling alongside Wi-Fi and camera streaming.
