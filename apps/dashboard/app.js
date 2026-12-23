@@ -398,6 +398,23 @@ function handleIncomingWebSocketMessage(msg) {
     if (msg.record) {
       updateHardwareStatus(msg.record);
       appendLiveChartPoint(msg.record);
+      if (msg.record.telemetry) {
+        const tel = msg.record.telemetry;
+        document.getElementById("val-temp").textContent = `${tel.temperature_c.toFixed(1)} °C`;
+        document.getElementById("val-rh").textContent = `${tel.humidity_percent.toFixed(1)} %`;
+        document.getElementById("val-gas").textContent = `${tel.gas_ppm.toFixed(1)} ppm`;
+        const flameEl = document.getElementById("val-flame");
+        if (tel.flame_detected) {
+          flameEl.textContent = "🔥 FLAME DETECTED";
+          flameEl.className = "font-mono text-red-400 font-bold animate-pulse";
+        } else {
+          flameEl.textContent = "Normal (No Flame)";
+          flameEl.className = "font-mono text-emerald-400 font-medium";
+        }
+      }
+      if (msg.fusion) {
+        updatePillars(msg.fusion, { sensor: msg.record });
+      }
     }
   } else if (msg.type === "VISION_UPDATE") {
     if (msg.fusion) updateFusionBanner(msg.fusion.fusion || msg.fusion);

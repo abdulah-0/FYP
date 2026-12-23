@@ -316,8 +316,10 @@ async def ingest_camera_frame(
         f.write(contents)
 
     local_latest_jpg = Path(__file__).resolve().parent / "latest_frame.jpg"
-    with open(local_latest_jpg, "wb") as f:
+    tmp_latest_jpg = Path(__file__).resolve().parent / "latest_frame.tmp.jpg"
+    with open(tmp_latest_jpg, "wb") as f:
         f.write(contents)
+    os.replace(tmp_latest_jpg, local_latest_jpg)
 
     vision_service = get_vision_service()
     classification = vision_service.process_frame(contents)
