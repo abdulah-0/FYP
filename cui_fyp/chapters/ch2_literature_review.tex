@@ -18,7 +18,7 @@ At the landscape scale, satellites such as MODIS (1\,km), VIIRS (375\,m), and ES
 \midrule
 WSN Thresholds / Basic \ac{ML} \cite{chowdary2018iot} & DHT11/MQ-2 on Arduino/ESP8266; Fixed thresholds, SVM, Logistic Regression & Low cost, works beneath canopy & High \ac{FAR} in heatwaves/fog; no visual confirmation\\
 Camera-Only Vision \cite{barmpoutis2020review,prithiv2025forestfire} & CCTV/IP cameras with YOLOv5/v8, Faster R-CNN, ResNet-50, MobileNetV2 & Wide field of view, visual proof & Blind at night; false alarms on solar glare\\
-Satellite \ac{NDVI} / Thermal \cite{drusch2012sentinel2,gorelick2017google} & MODIS (1\,km), VIIRS (375\,m), Sentinel-2 \ac{NDVI} via \ac{GEE} & Landscape-wide fuel & burn mapping & Multi-day revisit latency; blocked by clouds\\
+Satellite \ac{NDVI} / Thermal \cite{drusch2012sentinel2,gorelick2017google} & MODIS (1\,km), VIIRS (375\,m), Sentinel-2 \ac{NDVI} via \ac{GEE} & Landscape-wide fuel \& burn mapping & Multi-day revisit latency; blocked by clouds\\
 \textbf{Proposed System} & \textbf{RF (ONNX) + SigLIP2 INT8 (ONNX) + Canadian FWI + Sentinel-2 NDVI} & \textbf{98.0\,\% accuracy, 100\,\% recall, 3.08\,\% FAR, real-time} & \textbf{Needs 2.4\,GHz Wi-Fi link to Pi gateway}\\
 \bottomrule
 \end{tabularx}
