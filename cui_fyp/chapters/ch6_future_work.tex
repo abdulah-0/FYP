@@ -1,18 +1,19 @@
 \chapter{Future Work}\label{ch:future}
 
 \section{Short-Term Improvements}
+A few practical upgrades can be added without redesigning the core system:
 \begin{itemize}
-  \item \textbf{Model Quantization:} Export the SigLIP2 vision classifier (or a fine-tuned MobileNetV3) to INT8 ONNX Runtime or OpenVINO to reduce ARM CPU inference latency on the Raspberry Pi~4B below 150\,ms and cut memory usage.
-  \item \textbf{Automated \ac{GEE} Refresh:} Schedule a weekly cron job on the gateway to refresh Sentinel-2 \ac{NDVI} tiles automatically via the \ac{GEE} Python \ac{API}.
-  \item \textbf{Static Custom Domain Tunnel:} Replace temporary \texttt{trycloudflare.com} URLs with a named Cloudflare Tunnel bound to a permanent subdomain.
+  \item \textbf{Named Cloudflare Tunnel:} Replace ephemeral \texttt{trycloudflare.com} URLs with a persistent named tunnel running as a \texttt{systemd} service so the dashboard URL stays fixed across Pi reboots.
+  \item \textbf{Automated NDVI Refresh:} Schedule a monthly Google Earth Engine script to update the 390-cell Sentinel-2 grid automatically as vegetation cover changes.
+  \item \textbf{Solar Weatherproofing:} House the ESP32-CAM and Pi~4B in IP65 enclosures powered by a 10\,W solar panel and LiFePO4 battery bank for multi-day outdoor trials.
 \end{itemize}
 
 \section{Long-Term Extensions}
+Over a longer horizon, the architecture can scale into a multi-node mesh covering larger forest ridges:
 \begin{itemize}
-  \item \textbf{LoRaWAN Multi-Node Mesh:} Replace short-range 2.4\,GHz Wi-Fi with SX1278 LoRa transceivers to link dozens of solar-powered sensor nodes across multi-kilometer forest ridges back to a single Raspberry Pi gateway.
-  \item \textbf{Thermal \ac{IR} Fusion:} Add low-resolution thermal array sensors (e.g., MLX90640) for smoke-penetrating hotspot confirmation.
-  \item \textbf{Autonomous Drone Dispatch:} Trigger GPS waypoint dispatch to aerial drones upon \texttt{Fire Detected} events for rapid visual verification.
+  \item \textbf{LoRa Mesh Backhaul:} Add SX1278 LoRa transceivers so distant sensor nodes can relay telemetry to a central gateway where Wi-Fi does not reach.
+  \item \textbf{Thermal Camera Integration:} Pair a low-resolution \ac{IR} thermal sensor (such as MLX90640) with the optical webcam to spot underground smoldering hotspots before visible smoke appears.
 \end{itemize}
 
 \section{Deployment and Commercialization Potential}
-Transitioning the prototype to commercial forestry deployment requires IP65 weatherproof enclosures, a 6\,V/12\,V solar panel with a LiFePO4 battery and charge controller, and integration with municipal emergency dispatch centers (e.g., CDA / Capital Emergency Services for Margalla Hills).
+With a per-node prototype cost of PKR~24,750, the platform is affordable for provincial forest departments, national park authorities, and rural municipalities looking for a low-cost early-warning network that integrates directly with existing Telegram/webhook dispatch workflows.

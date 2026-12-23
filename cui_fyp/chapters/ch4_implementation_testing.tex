@@ -1,7 +1,7 @@
 \chapter{Hardware Implementation, Testing and Results}\label{ch:impl}
 
 \section{Hardware Implementation}\label{sec:hwimpl}
-Each field node prototype was assembled using an \ac{AI}-Thinker ESP32-CAM board (running sensors-only firmware \texttt{cam-board-sensors-only.ino}) wired to a DHT11/DHT22 temperature/humidity sensor, MQ-2 combustible gas/smoke module, and an \ac{IR} flame sensor (760--1100\,nm), paired with a USB HD webcam connected directly to the Raspberry Pi~4 Model~B (1\,GB RAM) gateway via \texttt{fswebcam} (\texttt{pi\_usb\_cam.py}). Table~\ref{tab:wiring} summarizes the hardware connections.
+Each field node was built around an \ac{AI}-Thinker ESP32-CAM running sensors-only firmware (\texttt{cam-board-sensors-only.ino}) wired to a DHT11/DHT22 temperature and humidity sensor, an MQ-2 gas/smoke module, and a 760--1100\,nm \ac{IR} flame sensor. Video frames come from a USB HD webcam plugged straight into the Raspberry Pi~4 Model~B (1\,GB RAM) gateway and captured every 3\,s using \texttt{fswebcam} (\texttt{pi\_usb\_cam.py}). Table~\ref{tab:wiring} lists the pin mapping.
 
 \begin{table}[htbp]
 \centering
@@ -18,10 +18,10 @@ USB Webcam & USB & Raspberry Pi~4B & 5.0\,V & $640\times480$ JPEG via \texttt{fs
 \end{tabularx}
 \end{table}
 
-During hardware bring-up, three practical constraints were resolved: (1) supplying a stable 5\,V source and using atomic file replacement (\texttt{os.replace}) on the gateway to prevent half-written JPEG frames, (2) converting both \ac{AI} models to quantized ONNX format (\texttt{sensor\_classifier.onnx} at 403.7\,KB and \texttt{vision\_fire\_int8.onnx} at 82.5\,MB) so the 1\,GB Raspberry Pi runs full inference on \texttt{onnxruntime} without exhausting memory/storage on PyTorch, and (3) transitioning from the onboard OV2640 ribbon camera (which experienced DMA \texttt{FB-OVF} contention) to a reliable USB webcam stream.
+Getting the hardware stable took a few iterations. Early on, the onboard OV2640 ribbon camera kept hitting DMA \texttt{FB-OVF} buffer overflows while Wi-Fi was active, so moving video capture to a USB webcam on the Pi removed that bottleneck completely. We also ran into torn half-written JPEGs until we switched to atomic file replacement (\texttt{os.replace}) on the gateway and gave the ESP32-CAM a clean 5\,V power rail. Finally, installing full PyTorch on a 1\,GB Raspberry Pi exhausted both RAM and SD card space, so converting the models to quantized ONNX (\texttt{sensor\_classifier.onnx} at 403.7\,KB and \texttt{vision\_fire\_int8.onnx} at 82.5\,MB) on \texttt{onnxruntime} made local inference practical.
 
 \section{Software and Firmware Implementation}\label{sec:swimpl}
-The combined firmware (\texttt{apps/firmware/combined-cam-sensor-node/combined-cam-sensor-node.ino}) executes a 10\,s acquisition-and-upload cycle. Listing~\ref{lst:adc2} shows the ADC2 Wi-Fi pause helper that enables reliable MQ-2 analog sampling alongside Wi-Fi and camera streaming.
+The node firmware (\texttt{apps/firmware/combined-cam-sensor-node/combined-cam-sensor-node.ino}) posts sensor readings on a 10\,s cycle. Because the ESP32's Wi-Fi stack locks out ADC2 channels, Listing~\ref{lst:adc2} briefly drops Wi-Fi for 30\,ms to read five averaged samples from the MQ-2 on \texttt{GPIO 13} before reconnecting.
 
 \begin{lstlisting}[language=C,caption={MQ-2 ADC2 sampling with brief Wi-Fi pause in combined-cam-sensor-node.ino.},label=lst:adc2]
 int readMQ2RawWithWiFiPause() {
@@ -37,10 +37,10 @@ int readMQ2RawWithWiFiPause() {
 }
 \end{lstlisting}
 
-On the Raspberry Pi~4B edge gateway, \texttt{apps/edge-gateway/ingest/server.py} exposes FastAPI \ac{REST} endpoints (\texttt{/api/v1/telemetry/sensor}, \texttt{/api/v1/telemetry/camera/frame}, \texttt{/api/v1/fusion/score}) and a WebSocket stream (\texttt{/ws/telemetry}). Live data is persisted to SQLite (\texttt{data/telemetry.db}), critical alerts are dispatched by \texttt{AlertDispatcher} with a 60\,s cooldown, and a Cloudflare Tunnel securely exposes the gateway to the Vercel-hosted Leaflet \ac{GIS} dashboard.
+On the Pi~4B gateway, \texttt{apps/edge-gateway/ingest/server.py} serves FastAPI \ac{REST} endpoints (\texttt{/api/v1/telemetry/sensor}, \texttt{/api/v1/telemetry/camera/frame}, \texttt{/api/v1/fusion/score}) alongside a live WebSocket stream (\texttt{/ws/telemetry}). Readings are logged to SQLite (\texttt{data/telemetry.db}), \texttt{AlertDispatcher} enforces a 60\,s cooldown on critical Telegram/webhook alerts, and a Cloudflare Tunnel exposes the local port over HTTPS/WSS to the Vercel-hosted Leaflet \ac{GIS} dashboard.
 
 \section{Experimental Setup and Test Methodology}\label{sec:setup}
-Validation was conducted in two stages: (1) automated Python unit and integration test suites across all five monorepo packages (23 tests total), and (2) a 100-scenario multi-modal benchmark (\texttt{scripts/benchmark\_system.py}) with 50-iteration latency profiling across environmental edge cases (30 safe baselines, 15 summer heatwaves, 10 solar lens glare cases, 10 heavy rain/fog cases, 15 nighttime smoldering fires, and 20 active wildfires).
+We tested the system at two levels. First, 23 automated unit and integration tests checked every package in the monorepo. Second, \texttt{scripts/benchmark\_system.py} ran a 100-scenario multi-modal benchmark and a 50-iteration latency sweep across mixed conditions: 30 normal baselines, 15 summer heatwaves, 10 solar glare cases, 10 heavy rain or fog cases, 15 nighttime smoldering fires, and 20 active wildfires.
 
 \section{Test Plan and Test Cases}\label{sec:tests}
 \begin{table}[htbp]
@@ -61,9 +61,9 @@ TC-06 & 100-scenario multi-modal validation benchmark & Accuracy $\ge 95\,\%$, \
 \end{table}
 
 \section{Results and Analysis}\label{sec:results}
-\textbf{Sensor Classifier Evaluation:} On the 49-sample held-out test split of the Algerian Forest Fires dataset, Random Forest achieved **89.80\,\% accuracy** and **0.8982 macro F1-score** (outperforming Gradient Boosting at 87.76\,\% accuracy and 0.8789 F1), with **100\,\% precision** and **0.97 F1-score** on the \texttt{Fire Detected} class.
+On the 49-sample held-out split of the Algerian Forest Fires dataset, our Random Forest classifier reached \textbf{89.80\,\% accuracy} with a \textbf{0.8982 macro F1-score}, edging out Gradient Boosting (87.76\,\% accuracy, 0.8789 F1). On the \texttt{Fire Detected} class specifically, it scored \textbf{100\,\% precision} and \textbf{0.97 F1}.
 
-\textbf{Multi-Modal vs.\ Single-Modality Comparison:} Table~\ref{tab:benchmark} compares the proposed adaptive fusion system against standalone sensor and vision baselines across all 100 benchmark scenarios.
+Table~\ref{tab:benchmark} puts the full adaptive fusion engine side by side against using either sensors or vision on their own across all 100 benchmark scenarios.
 
 \begin{table}[htbp]
 \centering
@@ -98,9 +98,9 @@ Confusion Counts (TP / TN / FP / FN) & \textbf{35 / 63 / 2 / 0} & 35 / 0 / 65 / 
 \caption{Confusion matrix of the proposed adaptive multi-modal fusion engine across 100 scenarios.}\label{fig:confmatrix}
 \end{figure}
 
-As shown in Figure~\ref{fig:confmatrix}, the fusion engine achieved **zero missed fires (FN = 0)** while rejecting all 10 solar glare false alarms and all 10 rain-fog scenarios. Vision-alone failed 15 nighttime fires ($\text{FN}=15$) and triggered 10 glare false alarms ($\text{FAR}=15.38\,\%$), whereas sensor-alone over-triggered during heatwaves and rain mist.
+Figure~\ref{fig:confmatrix} shows the practical payoff: \textbf{zero missed fires (FN = 0)}, while all 10 solar glare cases and all 10 rain-fog scenarios were filtered out cleanly. By contrast, vision alone missed 15 nighttime fires ($\text{FN}=15$) and fired 10 glare false alarms ($\text{FAR}=15.38\,\%$), while sensors alone triggered false positives during heatwaves and humid mist.
 
-\textbf{Edge Execution Latency:} Across 50 consecutive iterations (Table~\ref{tab:latency}), the full gateway pipeline cycle averaged **51.54\,ms** (median 47.54\,ms), well within the 100\,ms target.
+Table~\ref{tab:latency} reports execution timing across 50 consecutive runs. A complete gateway cycle averaged \textbf{51.54\,ms} (median 47.54\,ms), staying comfortably under our 100\,ms budget.
 
 \begin{table}[htbp]
 \centering
@@ -140,4 +140,4 @@ NFR-03 & $\le \text{PKR } 25,000$ & Single ESP32-CAM + sensors + Pi~4B within bu
 \end{table}
 
 \section{Chapter Summary}
-All 23 unit and integration tests passed alongside the 100-scenario validation benchmark, confirming that adaptive multi-modal fusion substantially outperforms standalone sensor and vision systems in both accuracy and false-alarm rejection.
+All 23 unit and integration tests and the 100-scenario benchmark passed. Combined, the results show that adaptive multi-modal fusion cuts false alarms sharply compared to standalone sensors or cameras while keeping real-time latency near 51\,ms on a 1\,GB Raspberry Pi~4B.

@@ -1,33 +1,28 @@
 \chapter{Introduction}\label{ch:intro}
 
 \section{Purpose}\label{sec:purpose}
-This report documents the design, implementation, and validation of an \ac{AI}-based forest fire detection system with satellite-assisted deforestation risk mapping, developed as the Final Year Project of the Department of Computer Engineering, COMSATS University Islamabad. The system combines low-cost embedded \ac{IoT} sensing, edge \ac{CV}, meteorological fire-weather modeling, and Sentinel-2 satellite vegetation analysis into a unified real-time early-warning platform.
+This report covers the design, hardware assembly, software implementation, and testing of an \ac{AI}-based forest fire detection and deforestation risk mapping system built for our Final Year Project in the Department of Computer Engineering, COMSATS University Islamabad. Our goal was to see whether combining cheap field sensors, a camera feed, live weather, and satellite vegetation maps on a Raspberry Pi could catch fires early without flooding rangers with false alarms.
 
 \section{Problem Statement and Motivation}\label{sec:problem}
-Wildfires cause irreversible ecological degradation, loss of biodiversity, toxic particulate emissions, and significant economic damage every dry season \cite{alkhatib2014review,barmpoutis2020review}. In Pakistan, peri-urban protected reserves such as the Margalla Hills National Park (Islamabad) experience recurring dry-season brush and pine fires between May and July, threatening wildlife habitats and nearby residential sectors.
+Every dry season between May and July, brush and pine fires break out across the Margalla Hills National Park in Islamabad \cite{alkhatib2014review,barmpoutis2020review}. Once a fire climbs into the tree canopy, steep terrain and wind make it hard to contain, leaving behind burned habitat and heavy smoke over nearby residential sectors.
 
-Conventional fire monitoring relies on three isolated paradigms, each with severe operational limitations:
-\begin{itemize}
-  \item \textbf{Manual watchtowers and patrolling:} High labor cost, delayed reporting, and poor visibility during night or dense haze.
-  \item \textbf{Satellite thermal hotspots:} Multispectral satellites such as Sentinel-2 \cite{drusch2012sentinel2} provide valuable landscape-scale vegetation and burn-scar data, but revisit intervals of several days and cloud cover prevent sub-minute ignition detection.
-  \item \textbf{Single-modality \ac{IoT} sensors or cameras:} Standalone gas/temperature sensors trigger frequent false alarms during summer heatwaves or non-fire smoke events \cite{chowdary2018iot}, whereas standalone optical cameras suffer from solar glare false positives during the day and optical blindness at night \cite{barmpoutis2020review}.
-\end{itemize}
+Right now, forest monitoring mostly relies on methods that each miss part of the picture. Human watchtowers and foot patrols are expensive to staff around the clock and cannot spot smoldering brush through night darkness or haze. Multispectral satellites like Sentinel-2 \cite{drusch2012sentinel2} are great for mapping dry vegetation over large areas, yet their multi-day revisit time and cloud cover mean they cannot warn anyone within minutes of an ignition. On the ground, cheap gas and temperature sensors often trigger false alarms on hot afternoons or harmless campfires \cite{chowdary2018iot}, while standalone cameras can be fooled by bright sunlight reflecting off rocks and go blind once the sun sets \cite{barmpoutis2020review}.
 
 \subsection*{Problem Statement}
-There is a need for an affordable, low-latency, multi-modal forest fire detection system that fuses ground-level environmental telemetry, optical flame/smoke vision, real-time meteorological risk, and satellite-derived deforestation vulnerability to achieve high detection recall while minimizing false alarms under varying diurnal and weather conditions.
+Forest reserves need a low-cost early-warning system that joins ground-level sensor readings, optical camera checks, local weather conditions, and satellite fuel vulnerability so real fires are caught immediately while everyday weather, glare, and night darkness do not cause false alerts or missed detections.
 
 \section{Project Objectives}\label{sec:objectives}
-The measurable objectives of this project are:
+We set five concrete targets for the system:
 \begin{enumerate}[label=\textbf{O\arabic*.}]
-  \item \textbf{Single-Board Field Sensing:} Acquire ambient temperature, \ac{RH}, combustible gas/smoke concentration, \ac{IR} flame state, and $640\times480$ JPEG frames on a single low-cost \ac{MCU} node (\ac{AI}-Thinker ESP32-CAM) at 10\,s intervals.
-  \item \textbf{Multi-Tier Sensor Classification:} Train and deploy a \ac{ML} classifier on historical fire telemetry \cite{abid2019algerian} with rate-of-change features ($\Delta T/\Delta t$, $\Delta\text{RH}/\Delta t$) achieving at least 88\,\% overall test accuracy and $\ge 95\,\%$ precision on active fire events.
-  \item \textbf{Edge Computer Vision \& Satellite Mapping:} Integrate a pretrained SigLIP2 fire/smoke classifier \cite{prithiv2025forestfire} with a Sentinel-2 \ac{NDVI} deforestation risk layer \cite{drusch2012sentinel2} covering the Margalla Hills National Park.
-  \item \textbf{Adaptive Multi-Modal Fusion:} Design a context-aware fusion engine with nighttime reweighting and rain-smoke suppression achieving $\ge 95\,\%$ detection accuracy, $\le 5\,\%$ \ac{FAR}, and a gateway fusion cycle latency $\le 100\,\text{ms}$.
-  \item \textbf{Real-Time Visualization \& Alerting:} Stream live telemetry, camera frames, and \ac{GIS} threat perimeters via WebSockets to a web dashboard deployed on Vercel, with automated Telegram/webhook alerts on critical fire detection.
+  \item \textbf{Field Telemetry & Camera Capture:} Read temperature, \ac{RH}, gas/smoke concentration, and \ac{IR} flame state on an ESP32 node over Wi-Fi alongside $640\times480$ JPEG camera frames.
+  \item \textbf{Sensor Risk Model:} Train a \ac{ML} classifier on historical wildfire records \cite{abid2019algerian} with rate-of-change features ($\Delta T/\Delta t$, $\Delta\text{RH}/\Delta t$) that achieves at least 88\,\% test accuracy and $\ge 95\,\%$ precision on active fires.
+  \item \textbf{Vision & Satellite Integration:} Run a pretrained SigLIP2 fire/smoke classifier \cite{prithiv2025forestfire} on edge hardware and pair it with a Sentinel-2 \ac{NDVI} fuel-risk layer \cite{drusch2012sentinel2} for Margalla Hills.
+  \item \textbf{Adaptive Multi-Modal Fusion:} Combine all four scores using nighttime reweighting and rain suppression so overall benchmark accuracy reaches $\ge 95\,\%$, \ac{FAR} stays $\le 5\,\%$, and a gateway cycle finishes within $100\,\text{ms}$.
+  \item \textbf{Live GIS Dashboard & Alerts:} Push live node readings, camera frames, and threat circles to a web map on Vercel, with Telegram and webhook alerts whenever a critical fire event occurs.
 \end{enumerate}
 
 \section{Document Conventions}\label{sec:conventions}
-Throughout this report, physical quantities use SI units ($^\circ\text{C}$ for temperature, \% for \ac{RH}, ppm for gas/smoke concentration, $\text{km/h}$ for wind speed, $\text{mm}$ for rainfall, and $\text{ms}$ for latency). Source code identifiers and API paths are written in \texttt{typewriter} font. Citations follow IEEE numeric format. Functional requirements are prefixed \texttt{FR-xx}, non-functional requirements \texttt{NFR-xx}, and test cases \texttt{TC-xx}.
+All physical measurements in this report follow SI units ($^\circ\text{C}$, \% \ac{RH}, ppm, $\text{km/h}$, $\text{mm}$, and $\text{ms}$). File paths, endpoint routes, and code symbols appear in \texttt{typewriter} font. References use IEEE numeric numbering, while requirements and tests are labeled \texttt{FR-xx}, \texttt{NFR-xx}, and \texttt{TC-xx}.
 
 \subsection{Definitions}
 \begin{table}[htbp]
@@ -37,47 +32,40 @@ Throughout this report, physical quantities use SI units ($^\circ\text{C}$ for t
 \toprule
 \textbf{Term} & \textbf{Definition}\\
 \midrule
-Multi-Modal Fusion & Mathematical combination of independent sensor, vision, weather, and satellite risk scores into a single severity tier and confidence score $[0.0, 1.0]$.\\
-\ac{NDVI} & Spectral vegetation index $(B8 - B4)/(B8 + B4)$ from Sentinel-2 bands measuring canopy density and dry-fuel vulnerability \cite{tucker1979red}.\\
-Edge Gateway & Local \ac{SBC} (Raspberry Pi~4 Model~B) executing \ac{ML}/\ac{CV} inference, fusion, database logging, and alert dispatch close to the field node.\\
-Safety Override & Deterministic rule forcing \texttt{Fire Detected} when hardware \ac{IR} flame detection or $>90\,\%$ optical flame confidence is observed.\\
+Multi-Modal Fusion & Combining independent sensor, camera, weather, and satellite scores into one confidence value $[0.0, 1.0]$ and severity tier.\\
+\ac{NDVI} & Normalized vegetation ratio $(B8 - B4)/(B8 + B4)$ from Sentinel-2 bands indicating healthy canopy versus dry scrub \cite{tucker1979red}.\\
+Edge Gateway & A local Raspberry Pi~4 Model~B running ONNX inference, fusion, SQLite storage, and alert dispatch near the sensor node.\\
+Safety Override & Hard rule that forces \texttt{Fire Detected} whenever the \ac{IR} flame sensor trips or optical flame confidence exceeds $90\,\%$.\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \section{Intended Audience and Reading Suggestions}\label{sec:audience}
-This report is intended for academic evaluators, FYP supervisors, and embedded \ac{AI} researchers. Chapter~\ref{ch:lit} and Chapter~\ref{ch:design} present the requirements, mathematical models, and system architecture; Chapter~\ref{ch:impl} details hardware wiring, firmware, and empirical benchmarks; Chapters~\ref{ch:discussion} and~\ref{ch:future} cover evaluation, ethical/societal impact, and deployment extensions.
+This report is written for FYP examiners, supervisors, and students working on embedded \ac{AI} or environmental monitoring. Chapters~\ref{ch:lit} and~\ref{ch:design} cover prior work, requirements, and system modeling; Chapter~\ref{ch:impl} walks through our hardware wiring, code, and test results; Chapters~\ref{ch:discussion} and~\ref{ch:future} reflect on limitations, ethics, and next steps.
 
 \section{Project Scope}\label{sec:scope}
-\textbf{In Scope:} Single-board ESP32-CAM + multi-sensor field prototype; \ac{RF} sensor risk classifier; pretrained SigLIP2 \ac{CV} wrapper; Sentinel-2 \ac{NDVI} spatial cache for Margalla Hills ($33.7431^\circ\text{N}, 73.0232^\circ\text{E}$); OpenWeatherMap \ac{FWI} risk service; adaptive weighted fusion engine; Raspberry Pi~4B FastAPI gateway with SQLite persistence and Telegram/webhook alerts; Leaflet \ac{GIS} dashboard hosted on Vercel via Cloudflare Tunnel; and automated 100-scenario validation benchmarking.
-
-\textbf{Out of Scope:} Multi-kilometer LoRa mesh networking, weatherproof IP65 outdoor solar enclosure fabrication, and active firefighting drone/sprinkler actuation.
+Our prototype covers an ESP32-based sensor node (DHT11/DHT22, MQ-2, \ac{IR} flame), a USB webcam streaming to a 1\,GB Raspberry Pi~4B gateway, quantized ONNX sensor and vision models, an OpenWeatherMap \ac{FWI} scorer, a 390-cell Sentinel-2 \ac{NDVI} cache for Margalla Hills ($33.7431^\circ\text{N}, 73.0232^\circ\text{E}$), adaptive fusion, SQLite logging, Telegram/webhook alerts, dual-node Vercel \ac{GIS} visualization over Cloudflare Tunnel, and a 100-scenario benchmark suite. Long-range LoRa radios, weatherproof solar enclosures, and automated water/drone actuation remain outside this prototype's scope.
 
 \section{Project Description}\label{sec:description}
 \subsection{Product Perspective}
-The system is a standalone, modular edge-to-cloud monitoring platform. Field sensing is performed by a compact ESP32-CAM node, heavy \ac{AI} inference runs locally on a Raspberry Pi~4B edge gateway, and remote operators monitor incidents through a browser-based \ac{GIS} dashboard.
+Rather than sending raw video to a cloud GPU, our design keeps \ac{AI} inference on the local Raspberry Pi gateway and sends only lightweight \ac{JSON} updates and compressed frames to the remote browser interface.
 
 \subsection{Product Features}
-\begin{itemize}
-  \item Continuous acquisition of temperature, \ac{RH}, MQ-2 gas/smoke, \ac{IR} flame, and OV2640 JPEG frames on one \ac{MCU}.
-  \item Four-tier risk classification (\texttt{Safe}, \texttt{Warning}, \texttt{High Risk}, \texttt{Fire Detected}) with temporal rate-of-change features.
-  \item Context-aware adaptive fusion (nighttime weight shifting and rain false-alarm suppression).
-  \item Persistent SQLite telemetry/alert logging, WebSocket live push, Telegram emergency alerts, and Sentinel-2 \ac{NDVI} \ac{GIS} visualization.
-\end{itemize}
+The node samples temperature, humidity, gas/smoke, and flame state every 5--10\,s while the webcam captures frames every 3\,s. On the Pi, readings are scored across four risk tiers (\texttt{Safe}, \texttt{Warning}, \texttt{High Risk}, \texttt{Fire Detected}) with temporal deltas, merged through adaptive weights, logged in SQLite, and broadcast over WebSockets to the Leaflet map.
 
 \subsection{Operating Environment}
-The field node operates on an \ac{AI}-Thinker ESP32-CAM (5\,V USB/regulated supply) connected to a 2.4\,GHz IEEE~802.11 Wi-Fi network \cite{ieee80211}. The edge gateway runs Python~3 on 64-bit Raspberry Pi OS (Debian ARM64) or Windows/Linux host PCs using FastAPI and Uvicorn \cite{fastapi2025}. The frontend dashboard is a static HTML/CSS/JavaScript application served from Vercel or directly from the gateway.
+The microcontroller node runs on 5\,V USB power over 2.4\,GHz IEEE~802.11 Wi-Fi \cite{ieee80211}. The gateway runs Python~3 with FastAPI and Uvicorn \cite{fastapi2025} on 64-bit Raspberry Pi OS (and also runs on Windows/Linux laptops for testing). The dashboard is a static HTML/CSS/JavaScript app hosted on Vercel.
 
 \section{Assumptions and Dependencies}\label{sec:assumptions}
 \subsection{Assumptions}
-It is assumed that 2.4\,GHz Wi-Fi connectivity is available between the field node and the Raspberry Pi gateway, that the MQ-2 sensor undergoes its required preheating warm-up before measurements stabilize \cite{hanwei2014mq2}, and that the Raspberry Pi maintains internet access for OpenWeatherMap \ac{API} queries and Cloudflare Tunnel remote dashboard streaming.
+We assume a shared 2.4\,GHz Wi-Fi network between each ESP32 node and its Raspberry Pi, proper MQ-2 heater warm-up before taking gas baselines \cite{hanwei2014mq2}, and an internet link on the Pi for OpenWeatherMap \ac{API} updates and Cloudflare Tunnel access.
 
 \subsection{Dependencies}
-The project depends on the UCI Algerian Forest Fires dataset \cite{abid2019algerian}, the pretrained Hugging Face \texttt{prithivMLmods/Forest-Fire-Detection} SigLIP2 model \cite{prithiv2025forestfire}, OpenWeatherMap \ac{API} \cite{openweathermap2025}, Sentinel-2 spatial data \cite{drusch2012sentinel2}, and open-source Python/JavaScript libraries including \texttt{scikit-learn}, \texttt{PyTorch}, \texttt{Transformers}, \texttt{FastAPI}, and \texttt{Leaflet.js} \cite{leaflet2025}.
+The system relies on the UCI Algerian Forest Fires dataset \cite{abid2019algerian}, the Hugging Face \texttt{prithivMLmods/Forest-Fire-Detection} SigLIP2 model \cite{prithiv2025forestfire}, OpenWeatherMap \cite{openweathermap2025}, Sentinel-2 data \cite{drusch2012sentinel2}, and open-source tools including \texttt{onnxruntime}, \texttt{scikit-learn}, \texttt{FastAPI}, and \texttt{Leaflet.js} \cite{leaflet2025}.
 
 \section{Broader Impact (UN SDGs)}\label{sec:sdg}
 \subsection{Targeted SDGs}
-This project directly supports \ac{SDG}~9 (resilient edge-\ac{AI} infrastructure), \ac{SDG}~11 (protecting peri-urban settlements near forest reserves), \ac{SDG}~13 (early mitigation of wildfire carbon emissions), and \ac{SDG}~15 (halting forest degradation and biodiversity loss through satellite deforestation mapping and rapid wildfire detection).
+This work supports \ac{SDG}~9 through low-cost embedded \ac{AI} monitoring, \ac{SDG}~3 and \ac{SDG}~11 by protecting Islamabad's peri-urban neighborhoods from wildfire smoke, \ac{SDG}~13 by limiting uncontrolled carbon release, and \ac{SDG}~15 by tracking deforestation fuel risk with \ac{NDVI}.
 
 \subsection{Potential Mapping (Checklist)}
 \begin{table}[htbp]
@@ -90,19 +78,19 @@ This project directly supports \ac{SDG}~9 (resilient edge-\ac{AI} infrastructure
 \midrule
 1  & No Poverty & \cboff & \\
 2  & Zero Hunger & \cboff & \\
-3  & Good Health and Well-Being & \cbon & Reduces toxic wildfire smoke exposure in nearby communities.\\
+3  & Good Health and Well-Being & \cbon & Cuts prolonged smoke exposure for nearby residents.\\
 4  & Quality Education & \cboff & \\
 5  & Gender Equality & \cboff & \\
 6  & Clean Water and Sanitation & \cboff & \\
 7  & Affordable and Clean Energy & \cboff & \\
 8  & Decent Work and Economic Growth & \cboff & \\
-9  & Industry, Innovation and Infrastructure & \cbon & Low-cost multi-modal edge-\ac{AI} sensing and \ac{GIS} infrastructure.\\
+9  & Industry, Innovation and Infrastructure & \cbon & Affordable edge-\ac{AI} and \ac{GIS} early-warning setup.\\
 10 & Reduced Inequalities & \cboff & \\
-11 & Sustainable Cities and Communities & \cbon & Protects peri-urban reserves such as Margalla Hills and Islamabad.\\
+11 & Sustainable Cities and Communities & \cbon & Protects peri-urban reserves like Margalla Hills.\\
 12 & Responsible Consumption and Production & \cboff & \\
-13 & Climate Action & \cbon & Early suppression limits massive $\text{CO}_2$ release from forest fires.\\
+13 & Climate Action & \cbon & Faster response limits wildfire $\text{CO}_2$ emissions.\\
 14 & Life Below Water & \cboff & \\
-15 & Life on Land & \cbon & Preserves forest ecosystems and monitors deforestation risk via \ac{NDVI}.\\
+15 & Life on Land & \cbon & Guards forest habitat and maps dry deforested zones.\\
 16 & Peace, Justice and Strong Institutions & \cboff & \\
 17 & Partnerships for the Goals & \cboff & \\
 \bottomrule
@@ -110,4 +98,4 @@ This project directly supports \ac{SDG}~9 (resilient edge-\ac{AI} infrastructure
 \end{table}
 
 \section{Organization of the Report}\label{sec:organization}
-Chapter~\ref{ch:lit} reviews existing forest fire detection literature and derives formal system requirements. Chapter~\ref{ch:design} presents the multi-modal architecture, hardware/software design, mathematical models, and weight calibration. Chapter~\ref{ch:impl} details the single-board ESP32-CAM hardware wiring, firmware, Raspberry Pi gateway deployment, and quantitative benchmark results. Chapter~\ref{ch:discussion} evaluates objectives, limitations, ethics, modern tools, and project management. Chapter~\ref{ch:future} outlines future enhancements and commercialization pathways.
+Chapter~\ref{ch:lit} reviews existing detection methods and lists our system requirements. Chapter~\ref{ch:design} explains the architecture, math models, and trade-offs. Chapter~\ref{ch:impl} documents the actual wiring, firmware, ONNX optimization, and test results. Chapter~\ref{ch:discussion} evaluates what worked, what fell short, and how the team split the work, and Chapter~\ref{ch:future} outlines future field upgrades.

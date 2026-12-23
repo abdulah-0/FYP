@@ -1,7 +1,7 @@
 \chapter{Modeling and Simulation}\label{ch:design}
 
 \section{Design Criteria and Requirement Traceability}\label{sec:criteria}
-Critical design criteria---accuracy, low latency, false-alarm immunity, single-board hardware cost, and remote accessibility---are derived directly from Table~\ref{tab:requirements} and traced in Table~\ref{tab:trace}.
+Every architectural choice maps back to the requirements in Table~\ref{tab:requirements}, as summarized in Table~\ref{tab:trace}.
 
 \begin{table}[htbp]
 \centering
@@ -10,18 +10,18 @@ Critical design criteria---accuracy, low latency, false-alarm immunity, single-b
 \toprule
 \textbf{Req.\ ID} & \textbf{Design criterion} & \textbf{Design decision} & \textbf{Section}\\
 \midrule
-FR-01  & Single-board sensor + camera capture & ESP32-CAM on GPIO 13/14/15 with brief Wi-Fi pause for ADC2 & \ref{sec:hwdesign}\\
+FR-01  & Reliable sensor + camera capture & ESP32 on GPIO 13/14/15 (30\,ms Wi-Fi pause for ADC2) + USB webcam & \ref{sec:hwdesign}\\
 FR-02  & 4-tier sensor risk classification & \ac{RF} pipeline with $\Delta T$, $\Delta\text{RH}$ rate-of-change features & \ref{sec:swdesign}\\
 FR-03  & Fast spatial deforestation risk & Pre-computed 390-cell Sentinel-2 \ac{NDVI} JSON cache + Haversine & \ref{sec:model}\\
 FR-04  & Night \& rain robustness & Adaptive fusion config with night ($W_S=0.60$) \& rain rules & \ref{sec:model}\\
-NFR-01 & Pipeline cycle $\le 100\,\text{ms}$ & Cached weather (15\,min TTL) + throttled SigLIP2 frame cache & \ref{sec:swdesign}\\
-NFR-03 & Low hardware prototype cost & Combine camera + sensors on 1 ESP32-CAM; Pi~4B gateway & \ref{sec:hwdesign}\\
+NFR-01 & Pipeline cycle $\le 100\,\text{ms}$ & Cached weather (15\,min TTL) + throttled ONNX vision cache & \ref{sec:swdesign}\\
+NFR-03 & Low hardware prototype cost & Reuse 1 ESP32-CAM board for sensors + USB cam on Pi~4B & \ref{sec:hwdesign}\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \section{System Architecture}\label{sec:architecture}
-Figure~\ref{fig:blockdiagram} illustrates the end-to-end architecture. The ESP32-CAM field node acquires sensor readings and JPEG frames, transmitting them via \ac{HTTP} POST over 2.4\,GHz Wi-Fi to the Raspberry Pi~4B gateway. The gateway evaluates four independent risk modalities, computes the adaptive fusion score, persists records to SQLite, dispatches Telegram alerts, and streams live updates via WebSockets (and Cloudflare Tunnel) to the Leaflet \ac{GIS} dashboard hosted on Vercel.
+Figure~\ref{fig:blockdiagram} shows how data moves through the system. The ESP32 node reads environmental sensors and sends \ac{JSON} packets over 2.4\,GHz Wi-Fi to the Raspberry Pi~4B gateway, while a USB webcam feeds JPEG frames locally. The Pi runs four risk evaluators, computes the adaptive fusion score, logs events to SQLite, triggers Telegram alerts if needed, and streams updates over WebSockets and Cloudflare Tunnel to the Leaflet \ac{GIS} dashboard on Vercel. Two independent Pi gateways can connect to the same dashboard simultaneously.
 
 \begin{figure}[htbp]
 \centering
@@ -30,17 +30,17 @@ Figure~\ref{fig:blockdiagram} illustrates the end-to-end architecture. The ESP32
   blk/.style={draw,rounded corners=2pt,minimum width=28mm,minimum height=9mm,align=center,font=\footnotesize,fill=blue!6},
   mod/.style={draw,rounded corners=2pt,minimum width=26mm,minimum height=8mm,align=center,font=\scriptsize,fill=green!6},
   arr/.style={-{Stealth[length=2.2mm]},thick}]
-  \node[blk] (sen) {DHT22, MQ-2,\\IR Flame};
-  \node[blk,below=of sen] (cam) {OV2640 Camera};
-  \node[blk,right=of sen,yshift=-8mm] (esp) {ESP32-CAM Node\\(Wi-Fi HTTP POST)};
-  \node[blk,right=14mm of esp,fill=orange!10] (pi) {Raspberry Pi 4B\\FastAPI Gateway};
-  \node[mod,above right=4mm and 10mm of pi] (rf) {RF Sensor Model\\+ Weather FWI};
-  \node[mod,below right=4mm and 10mm of pi] (cv) {SigLIP2 Vision\\+ Sentinel-2 NDVI};
+  \node[blk] (sen) {DHT11/22, MQ-2,\\IR Flame};
+  \node[blk,below=of sen] (cam) {USB HD Webcam};
+  \node[blk,right=of sen] (esp) {ESP32 Node\\(Wi-Fi HTTP POST)};
+  \node[blk,right=14mm of esp,fill=orange!10] (pi) {Raspberry Pi 4B\\FastAPI + ONNX};
+  \node[mod,above right=4mm and 10mm of pi] (rf) {RF Sensor ONNX\\+ Weather FWI};
+  \node[mod,below right=4mm and 10mm of pi] (cv) {SigLIP2 INT8 ONNX\\+ Sentinel-2 NDVI};
   \node[blk,right=38mm of pi,fill=red!8] (fus) {Adaptive Fusion\\SQLite + Telegram};
   \node[blk,below=12mm of fus] (ui) {Vercel GIS Dashboard\\(Leaflet + WebSocket)};
   \draw[arr] (sen) -- (esp);
-  \draw[arr] (cam) -- (esp);
   \draw[arr] (esp) -- node[above,font=\scriptsize]{Wi-Fi} (pi);
+  \draw[arr] (cam) -| (pi);
   \draw[arr] (pi) -- (rf);
   \draw[arr] (pi) -- (cv);
   \draw[arr] (rf) -| (fus);
@@ -52,36 +52,36 @@ Figure~\ref{fig:blockdiagram} illustrates the end-to-end architecture. The ESP32
 
 \section{Hardware Design}\label{sec:hwdesign}
 \subsection{Component Selection}
-The \ac{AI}-Thinker ESP32-CAM was selected to host both the OV2640 camera and all environmental sensors on a single \ac{MCU}, eliminating the cost of a second ESP32 board. Because the camera occupies ADC1 pins (\texttt{GPIO 32, 34, 35, 36, 39}), all free pins on the ESP32-CAM belong to ADC2, which cannot execute \texttt{analogRead()} while Wi-Fi is active. To solve this cleanly in hardware/firmware, DHT22 (\texttt{GPIO 14}) and IR Flame \texttt{DOUT} (\texttt{GPIO 15}) use digital signaling, while MQ-2 \texttt{AOUT} (\texttt{GPIO 13}, ADC2\_CH4) is sampled during a 30\,ms \texttt{WIFI\_OFF} window every 10\,s cycle.
+We reused a single \ac{AI}-Thinker ESP32-CAM board to read all three environmental sensors instead of buying a separate ESP32 DevKit. Since the board's ADC1 pins are wired internally to the camera interface, the remaining free pins (\texttt{GPIO 13, 14, 15}) belong to ADC2, where \texttt{analogRead()} is blocked whenever Wi-Fi is active. We solved this by keeping DHT11/DHT22 (\texttt{GPIO 14}) and \ac{IR} Flame \texttt{DOUT} (\texttt{GPIO 15}) digital, and briefly switching Wi-Fi off for 30\,ms each cycle to average five MQ-2 analog samples on \texttt{GPIO 13} before reconnecting.
 
 \subsection{Power and Pinout Considerations}
-The MQ-2 tin-dioxide heater requires 5\,V (supplied from the ESP32-CAM \texttt{5V} pin), whereas DHT22 and the IR Flame module are powered at 3.3\,V so digital outputs never exceed ESP32 logic limits. Boot-strapping and flash pins (\texttt{GPIO 0, 2, 4, 12, 16}) are strictly avoided, and no microSD card is inserted so \texttt{GPIO 13, 14, 15} remain dedicated to sensors.
+The MQ-2 heater requires 5\,V from the \texttt{5V} pin, while the DHT and flame modules run on 3.3\,V so their signals never exceed ESP32 \ac{GPIO} limits. Boot-strapping pins (\texttt{GPIO 0, 2, 12}) are left untouched and no microSD card is inserted so \texttt{GPIO 13, 14, 15} stay conflict-free.
 
 \section{Software Design}\label{sec:swdesign}
-The software stack is organized as a modular monorepo:
+The codebase is split into four packages and two applications:
 \begin{itemize}
-  \item \textbf{Sensor \ac{ML} (\texttt{packages/ml-classifier}):} Cleans 243 records from the Algerian Forest Fires dataset \cite{abid2019algerian}, synthesizes MQ-2 gas/smoke proxy channels, computes temporal deltas ($\Delta T, \Delta\text{RH}$), and trains a \texttt{StandardScaler} + \ac{RF} pipeline exporting continuous risk $S_{\text{sensor}} \in [0,1]$.
-  \item \textbf{Computer Vision (\texttt{packages/cv-inference}):} Wraps SigLIP2 \cite{prithiv2025forestfire} to produce class probabilities (\texttt{Fire}, \texttt{Smoke}, \texttt{Normal}) and normalized $S_{\text{vision}} \in [0,1]$, throttled by \texttt{GatewayVisionService}.
-  \item \textbf{Deforestation Layer (\texttt{packages/deforestation}):} Computes Sentinel-2 \ac{NDVI} across a 390-cell Margalla Hills grid and resolves the nearest cell via Haversine distance to output $S_{\text{deforest}} \in [0.10, 0.85]$.
-  \item \textbf{Edge Gateway \& Dashboard (\texttt{apps/edge-gateway}, \texttt{apps/dashboard}):} FastAPI server with \ac{CORS}, SQLite database (\texttt{telemetry.db}), cooldown-protected Telegram/webhook \texttt{AlertDispatcher}, and WebSocket broadcasting to the Leaflet \ac{GIS} frontend.
+  \item \textbf{Sensor \ac{ML} (\texttt{packages/ml-classifier}):} Cleans 243 records from the Algerian Forest Fires dataset \cite{abid2019algerian}, models MQ-2 gas/smoke channels, computes $\Delta T$ and $\Delta\text{RH}$, and exports a \texttt{StandardScaler} + \ac{RF} pipeline to \texttt{sensor\_classifier.onnx} (403.7\,KB) outputting $S_{\text{sensor}} \in [0,1]$.
+  \item \textbf{Computer Vision (\texttt{packages/cv-inference}):} Exports SigLIP2 \cite{prithiv2025forestfire} to dynamic INT8 ONNX (\texttt{vision\_fire\_int8.onnx}, 82.5\,MB) to output \texttt{Fire}, \texttt{Smoke}, and \texttt{Normal} probabilities and $S_{\text{vision}} \in [0,1]$ via \texttt{GatewayVisionService}.
+  \item \textbf{Deforestation Layer (\texttt{packages/deforestation}):} Stores a 390-cell Sentinel-2 \ac{NDVI} grid for Margalla Hills and finds the nearest cell using Haversine distance to return $S_{\text{deforest}} \in [0.10, 0.85]$.
+  \item \textbf{Edge Gateway \& Dashboard (\texttt{apps/edge-gateway}, \texttt{apps/dashboard}):} FastAPI server with \ac{CORS}, SQLite storage (\texttt{telemetry.db}), cooldown-limited Telegram/webhook \texttt{AlertDispatcher}, and WebSocket streaming to a dual-node Leaflet \ac{GIS} UI.
 \end{itemize}
 
 \section{Mathematical Modeling}\label{sec:model}
-\textbf{Sentinel-2 NDVI Fuel Vulnerability:} Vegetation health is computed from Near-Infrared ($B8$) and Red ($B4$) reflectance \cite{tucker1979red,drusch2012sentinel2}:
+\textbf{Sentinel-2 NDVI Fuel Vulnerability:} Vegetation density is calculated from Near-Infrared ($B8$) and Red ($B4$) bands \cite{tucker1979red,drusch2012sentinel2}:
 \begin{equation}
   \text{NDVI} = \frac{B8 - B4}{B8 + B4}\,, \quad \text{NDVI} \in [-1, 1]\,.
   \label{eq:ndvi}
 \end{equation}
-Low or degraded canopy values ($\text{NDVI} < 0.25$) map to higher dry-fuel vulnerability scores ($S_{\text{deforest}} \le 0.85$).
+Degraded or sparse scrub ($\text{NDVI} < 0.25$) receives higher fuel vulnerability scores up to $0.85$.
 
-\textbf{Adaptive Multi-Modal Fusion:} The baseline weighted confidence score $C \in [0, 1]$ combines the four normalized modality scores:
+\textbf{Adaptive Multi-Modal Fusion:} The fused confidence score $C \in [0, 1]$ is a weighted sum of all four modalities:
 \begin{equation}
   C = W_S S_{\text{sensor}} + W_V S_{\text{vision}} + W_W S_{\text{weather}} + W_D S_{\text{deforest}}\,,
   \label{eq:fusion}
 \end{equation}
-with nominal daytime weights $(W_S, W_V, W_W, W_D) = (0.40, 0.30, 0.20, 0.10)$. During nighttime ($20{:}00$--$05{:}00$), adaptive reweighting shifts trust to ground sensors: $(0.60, 0.10, 0.20, 0.10)$. When rainfall $\ge 5.0\,\text{mm}$, optical smoke triggers are dampened to reject fog/mist false positives. A hardware \ac{IR} flame or $>90\,\%$ optical flame confidence forces $C \ge 0.92$ (\texttt{Fire Detected}).
+using $(W_S, W_V, W_W, W_D) = (0.40, 0.30, 0.20, 0.10)$ during daylight. Between $20{:}00$ and $05{:}00$, weights shift to $(0.60, 0.10, 0.20, 0.10)$ so dark camera frames cannot hide smoldering fires. When rainfall reaches $\ge 5.0\,\text{mm}$, optical smoke scores are damped to avoid mist false alarms. An active \ac{IR} flame trigger or $>90\,\%$ optical flame confidence forces $C \ge 0.92$ (\texttt{Fire Detected}).
 
-\textbf{Evaluation Metrics:} System performance is quantified using standard classification metrics:
+\textbf{Evaluation Metrics:} Model performance is measured using accuracy, false-alarm rate, and F1-score:
 \begin{equation}
   \text{Accuracy} = \frac{TP + TN}{TP + TN + FP + FN}\,, \quad
   \text{FAR} = \frac{FP}{FP + TN}\,, \quad
@@ -90,9 +90,7 @@ with nominal daytime weights $(W_S, W_V, W_W, W_D) = (0.40, 0.30, 0.20, 0.10)$. 
 \end{equation}
 
 \section{Simulation and Calibration}\label{sec:simulation}
-Before hardware deployment, a parameter-sweep calibration script (\texttt{calibrate.py}) evaluated candidate fusion weight vectors against labeled environmental edge cases, achieving 100\,\% scenario separation. A 100-scenario validation suite (\texttt{benchmark\_system.py}) then simulated clear baselines, summer heatwaves, solar lens glare, heavy rain fog, nighttime smoldering, and active wildfires to benchmark multi-modal fusion against single-modality baselines.
+We wrote a grid-sweep script (\texttt{calibrate.py}) to test candidate weight vectors against labeled edge cases, reaching 100\,\% scenario separation. A separate 100-scenario suite (\texttt{benchmark\_system.py}) then tested clear baselines, summer heatwaves, solar glare, rain fog, night smoldering, and active fires against single-modality baselines.
 
 \section{Design Alternatives and Trade-offs}\label{sec:tradeoffs}
-\textbf{Single ESP32-CAM vs.\ Dual-ESP32:} Using one ESP32-CAM reduces field node cost by $\sim$35\,\% and simplifies wiring, at the trade-off of a brief 30\,ms Wi-Fi pause every 10\,s to sample ADC2.
-\textbf{Edge Gateway vs.\ Cloud-Only:} Running \ac{AI} inference on the Raspberry Pi~4B preserves local fire detection even if external internet drops, while Cloudflare Tunnel enables remote viewing on Vercel without exposing raw home router ports.
-\textbf{Random Forest vs.\ Gradient Boosting:} \ac{RF} outperformed Gradient Boosting on 4-tier sensor classification (89.80\,\% vs.\ 87.76\,\% test accuracy) with faster inference and was selected for production.
+Running \ac{ONNX} on the 1\,GB Raspberry Pi~4B instead of full PyTorch cut disk and memory needs from $\sim$2.5\,GB down to $\sim$90\,MB while keeping detection local if internet drops. On the sensor classifier, \ac{RF} beat Gradient Boosting (89.80\,\% vs.\ 87.76\,\% accuracy) and was chosen for deployment. Finally, switching from the onboard OV2640 ribbon camera (which hit DMA overflow issues) to a USB webcam eliminated frame dropouts during Wi-Fi uploads.

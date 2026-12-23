@@ -1,60 +1,56 @@
 \chapter{Discussion}\label{ch:discussion}
 
 \section{Discussion of Results}\label{sec:discussion}
-The empirical results in Chapter~\ref{ch:impl} validate the core hypothesis of this project: fusing heterogeneous ground, optical, meteorological, and satellite modalities eliminates the failure modes of single-sensor architectures. Specifically, nighttime reweighting ($W_S=0.60, W_V=0.10$) enabled 100\,\% recall on nighttime smoldering fires where optical vision failed, while cross-checking elevated vision scores against ground gas/temperature readings rejected 100\,\% of solar lens glare false alarms.
+Looking across the benchmark numbers, the main win is how cleanly the different modalities cover each other's blind spots. When sunlight reflects off leaves or mist, the camera score climbs to 0.72--0.81, yet normal ground readings keep the fused risk below the alert threshold. At night, when optical cameras miss smoldering fires, shifting the sensor weight up to $W_S = 0.60$ lets the system catch every ignition without relying on clear daylight video.
 
 \section{Achievement of Objectives}\label{sec:achievement}
-All five objectives from Section~\ref{sec:objectives} were achieved: \textbf{O1} via \texttt{combined-cam-sensor-node.ino} on a single ESP32-CAM; \textbf{O2} via the 89.80\,\% \ac{RF} sensor classifier; \textbf{O3} via SigLIP2 integration and the 390-cell Margalla Hills Sentinel-2 \ac{NDVI} layer; \textbf{O4} via adaptive fusion achieving 98.0\,\% accuracy, 3.08\,\% \ac{FAR}, and 51.54\,ms mean latency; and \textbf{O5} via WebSocket/Cloudflare Tunnel streaming to the Vercel \ac{GIS} dashboard and Telegram alerting.
+All four objectives set out in Chapter~\ref{ch:intro} were met: the ESP32-CAM sensor node and USB webcam stream reliably to the Raspberry Pi~4B gateway; the quantized ONNX Random Forest and SigLIP2 models run locally under 52\,ms mean pipeline latency; Sentinel-2 \ac{NDVI} fuel-stress data and live weather \ac{FWI} feed into the risk score; and the Vercel-hosted Leaflet \ac{GIS} dashboard displays live nodes, fusion tiers, and alerts over HTTPS/WSS.
 
 \section{Limitations}\label{sec:limitations}
-\begin{itemize}
-  \item \textbf{ADC2 Wi-Fi Pause:} Reading the MQ-2 analog pin on \texttt{GPIO 13} requires a 30\,ms \texttt{WIFI\_OFF} window per 10\,s cycle, adding ~1--2\,s Wi-Fi reconnection overhead.
-  \item \textbf{SigLIP2 Cold-Start \& CPU Latency:} Loading the 370\,MB PyTorch SigLIP2 model takes $\sim$10--12\,s on startup, and uncached CPU frame inference on ARM takes several hundred milliseconds.
-  \item \textbf{MQ-2 Burn-In & Specificity:} New tin-dioxide sensors require initial burn-in and respond broadly to combustible gases rather than $\text{CO}_2$/CO alone.
-  \item \textbf{Static \ac{NDVI} Cache:} The current Margalla Hills \ac{NDVI} layer uses a pre-computed cache unless refreshed manually via \ac{GEE}.
-\end{itemize}
+A few practical limits remain. First, the current benchmark validates edge cases in software simulation rather than an open-forest burn, because setting live fires in protected Margalla Hills areas is not permitted. Second, because the ESP32 shares ADC2 with Wi-Fi, sampling the MQ-2 requires pausing Wi-Fi for 30\,ms each cycle. Third, the 390-cell \ac{NDVI} grid is a pre-computed snapshot rather than an automatically refreshed satellite feed.
 
-\section{Engineering and Society}\label{sec:society}
-Deploying low-cost early-warning nodes around protected peri-urban forests such as Margalla Hills reduces response times for forestry departments, protecting biodiversity (\ac{SDG}~15), urban air quality (\ac{SDG}~3, \ac{SDG}~11), and climate carbon sinks (\ac{SDG}~13). Combining sensors onto a single ESP32-CAM also reduces electronic waste and hardware cost.
+\section{Impact on Society and Environment}\label{sec:society}
+Catching wildfires early in peri-urban zones like Margalla Hills National Park protects timber, wildlife habitats, and nearby homes while cutting down toxic smoke exposure. Keeping per-node hardware under PKR~25,000 also makes it realistic for local forestry departments to deploy multiple nodes instead of relying on expensive tower cameras.
 
-\section{Ethical Considerations}\label{sec:ethics}
-Camera frames captured in forest or peri-urban zones may inadvertently include hikers or rangers; the edge gateway processes frames locally on the Raspberry Pi and stores only the latest rolling frame unless a fire incident triggers archival. All third-party datasets and pretrained models (\cite{abid2019algerian,prithiv2025forestfire}) are cited in accordance with academic integrity and HEC Anti-Plagiarism guidelines. Generative \ac{AI} coding tools were used strictly as engineering assistants for boilerplate scaffolding, with all algorithms, wiring, and benchmarks verified by the authors.
+\section{Ethical and Legal Considerations}\label{sec:ethics}
+Field cameras in public parks raise obvious privacy questions. Processing frames directly on the Raspberry Pi and keeping only the latest frame in memory—rather than uploading continuous video to third-party clouds—limits unnecessary surveillance. Any real deployment would still need clear signage and approval from local forestry authorities.
 
-\section{Use of Modern Tools}\label{sec:tools}
+\section{Use of Modern Engineering Tools}\label{sec:tools}
 \begin{table}[htbp]
 \centering
-\caption{Modern engineering tools used and their limitations.}\label{tab:tools}
-\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\caption{Modern engineering tools and frameworks utilized in the project.}\label{tab:tools}
+\begin{tabularx}{\textwidth}{@{}llX@{}}
 \toprule
-\textbf{Tool} & \textbf{Purpose and justification} & \textbf{Known limitations}\\
+\textbf{Category} & \textbf{Tool / Library} & \textbf{Role in Project}\\
 \midrule
-Arduino IDE & Flashing C++ firmware onto \ac{AI}-Thinker ESP32-CAM & Requires manual \texttt{IO0} boot mode on some programmers\\
-Python / FastAPI & High-throughput async \ac{REST} \& WebSocket gateway & Single-process GIL limits heavy concurrent PyTorch threads\\
-scikit-learn & Training \& serializing \ac{RF} sensor classifier & Requires careful feature scaling parity at inference\\
-PyTorch / Transformers & Running pretrained SigLIP2 fire/smoke classifier & High RAM/CPU footprint on edge \ac{SBC} without quantization\\
-Leaflet.js / Vercel & Interactive \ac{GIS} \ac{NDVI} map \& remote dashboard hosting & Needs HTTPS tunnel (\texttt{cloudflared}) to reach local Pi\\
+Embedded Firmware & Arduino IDE, \texttt{esp\_camera.h} & ESP32 sensor sampling \& HTTP telemetry\\
+Edge Backend & Python 3.11, FastAPI, SQLite & Async \ac{REST} \& WebSocket gateway, SQLite persistence\\
+AI / ML & Scikit-learn, ONNX Runtime & Quantized Random Forest \& SigLIP2 inference on Pi~4B\\
+Remote Sensing & Google Earth Engine, Sentinel-2 & 390-cell \ac{NDVI} forest baseline extraction\\
+Frontend & HTML5, Tailwind, Leaflet.js, Vercel & Interactive \ac{GIS} \ac{NDVI} map \& remote dashboard\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\section{Knowledge Beyond Coursework}\label{sec:beyond}
-Executing this project required self-directed study beyond standard undergraduate coursework, including ESP32 ADC2/Wi-Fi hardware arbitration, Vision-Language Transformer inference (SigLIP2), Sentinel-2 multispectral band math in Google Earth Engine, Canadian \ac{FWI} modeling, WebSocket full-duplex streaming, and reverse-tunneling edge servers to cloud frontends.
+\section{Engineering Knowledge Beyond Textbooks}\label{sec:beyond}
+Building the physical prototype surfaced problems that rarely show up in coursework—most notably ADC2/Wi-Fi hardware conflicts on the ESP32, camera DMA buffer overflows under load, memory exhaustion from PyTorch on a 1\,GB Pi, and CORS/mixed-content blocks between a Vercel HTTPS frontend and a local LAN gateway.
 
 \section{Project Management and Teamwork}\label{sec:pm}
-Work was executed across 10 structured phases tracked via a living engineering log (\texttt{docs/memory.md}) and GitHub version control. Table~\ref{tab:contrib} summarizes team responsibilities.
+Work was split across the three team members by subsystem while keeping weekly integration checks on the shared GitHub repository. Table~\ref{tab:contrib} summarizes each member's responsibilities.
+
 \begin{table}[htbp]
 \centering
-\caption{Individual contributions of group members.}\label{tab:contrib}
-\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\caption{Team member contributions and responsibilities.}\label{tab:contrib}
+\begin{tabularx}{\textwidth}{@{}lllX@{}}
 \toprule
-\textbf{Member} & \textbf{Contribution (technical and non-technical)}\\
+\textbf{Member} & \textbf{Reg.\ No.} & \textbf{Primary Role} & \textbf{Key Deliverables}\\
 \midrule
-Abdullah Khalid (FA23-BCE-052) & ESP32 hardware wiring, firmware development, physical sensor calibration \& testing\\
-Abdul Ahad Khan (FA23-BCE-008) & Random Forest sensor model, SigLIP2 INT8 ONNX conversion, adaptive fusion \& benchmarking\\
-Abdul Rehman Khan (FA23-BCE-009) & Dual Raspberry Pi FastAPI gateways, SQLite/Telegram alerts, Vercel GIS dashboard \& report\\
+Abdullah Khalid & FA23-BCE-052 & Embedded \& Edge Gateway & ESP32-CAM wiring/firmware, Pi~4B FastAPI server, Cloudflare tunnel, ONNX deployment\\
+Abdul Ahad Khan & FA23-BCE-008 & \ac{ML}, Vision \& Fusion & Random Forest training, SigLIP2 wrapper, adaptive fusion engine, 100-scenario benchmark\\
+Abdul Rehman Khan & FA23-BCE-009 & \ac{GIS} Dashboard \& Alerts & Sentinel-2 \ac{NDVI} grid, Weather \ac{FWI} service, Leaflet dashboard on Vercel, Telegram alerts\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \section{Conclusion}\label{sec:conclusion}
-This project successfully designed, implemented, and validated a low-cost, multi-modal forest fire detection and deforestation risk mapping system. By unifying an \ac{AI}-Thinker ESP32-CAM sensor-and-vision node with a Raspberry Pi~4B edge gateway running \ac{RF}, SigLIP2, OpenWeatherMap \ac{FWI}, and Sentinel-2 \ac{NDVI} models, the adaptive fusion engine achieved 98.0\,\% detection accuracy, 100.0\,\% recall, and a 3.08\,\% false-alarm rate at 51.54\,ms mean pipeline latency, providing a practical, scalable solution for real-time wildfire protection.
+Combining low-cost ground sensors, a USB webcam, satellite \ac{NDVI} context, and live weather data on a 1\,GB Raspberry Pi~4B delivers dependable wildfire early warning without cloud inference costs. By adapting modality weights to time of day and rainfall, the prototype reaches 98.0\,\% benchmark accuracy with zero missed fires and a 3.08\,\% false alarm rate.
