@@ -353,7 +353,15 @@ function initWebSocketOrPolling() {
 
     webSocket.onopen = () => {
       setConnectionStatus(true, "Live (WebSocket Push)");
+      fetchDashboardData();
       fetchAlertIncidents();
+      // Keep sensor/fusion cards synced every 3s even if a WS broadcast is missed
+      if (!pollingTimer) {
+        pollingTimer = setInterval(() => {
+          fetchDashboardData();
+          fetchAlertIncidents();
+        }, 3000);
+      }
     };
 
     webSocket.onmessage = (event) => {
